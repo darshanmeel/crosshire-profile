@@ -8,7 +8,7 @@
 <h2 id="install-and-start">Install and start</h2>
 <p>Python 3.12 or newer.</p>
 <pre><code>python3 -m venv ~/crosshire-profile
-~/crosshire-profile/bin/pip install &quot;crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.4.0&quot;
+~/crosshire-profile/bin/pip install &quot;crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.4.1&quot;
 ~/crosshire-profile/bin/crosshire-profile-ui
 </code></pre>
 <p>The first install brings the command <code>crosshire-profile</code> along. A clone alone does not: run <code>pip install -e .</code> in it once.</p>
@@ -21,7 +21,7 @@
 </code></pre>
 <p><code>--no-deps</code> matters: without it pip looks for the command on GitHub again and stops. The packages from outside (DuckDB, numpy, pyarrow, openpyxl) still come from the internet.</p>
 <h2 id="what-you-do-there">What you do there</h2>
-<p>Four steps: <strong>Load</strong> a file, a folder or a database, <strong>Profile</strong> it, <strong>Make</strong> rows, <strong>Check</strong> them. &quot;Do all steps, anonymised&quot; does it in one go.</p>
+<p>Four steps: <strong>Load</strong> a file, a folder or a database, <strong>Profile</strong> it, <strong>Make</strong> rows, <strong>Check</strong> them. &quot;Do all steps, anonymised&quot; does it in one go. The page is light; &quot;Dark look&quot; at the top right switches it, and the browser keeps your choice.</p>
 <ul>
 <li><strong>The coloured line says what you may do:</strong> green may be passed on, amber and red stay on this computer. Such a file needs a second yes, and its name says so.</li>
 <li><strong>Each step shows its command,</strong> to copy into a terminal or a script.</li>

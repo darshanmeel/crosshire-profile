@@ -79,6 +79,7 @@ def test_the_door(shop):
     assert s.server_address[0] == "127.0.0.1"
     code, head, _ = ask(s, "/")
     assert code == 200 and "script-src 'self'" in head["Content-Security-Policy"] and head["Cache-Control"] == "no-store" and "Set-Cookie" not in head
+    assert ask(s, "/look.js")[0] == 200
     assert ask(s, "/", Host="evil.example")[0] == 403 and ask(s, "/api/state", {}, Host="evil.example")[0] == 403
     for key in ("", "1", "wrong"):
         assert ask(s, "/api/state", {}, **{"X-Profile": key, "Cookie": f"profile_{s.server_address[1]}={s.key}"})[0] == 403
