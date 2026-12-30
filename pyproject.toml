@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "crosshire-profile"
+dynamic = ["version"]
+description = "Crosshire Profile in the browser: load, profile, make and check tables"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+requires-python = ">=3.12"
+dependencies = ["crosshire-profile-cli @ git+https://github.com/darshanmeel/crosshire-profile-cli.git@v0.4.0", "openpyxl"]
+
+[project.scripts]
+crosshire-profile-ui = "profile_ui.__main__:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "profile_ui.__version__"}
+
+[tool.setuptools]
+packages = ["profile_ui"]
+package-data = {profile_ui = ["screen/*"]}

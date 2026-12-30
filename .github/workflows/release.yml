@@ -1,0 +1,25 @@
+# A push: does the package build, and does it hold the pages? A tag v1.2.3: the same, then the release.
+name: package
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - name: The tag is the version of the code
+        if: github.ref_type == 'tag'
+        run: grep -qx "__version__ = \"${GITHUB_REF_NAME#v}\"" profile_ui/__init__.py
+      - run: python -m pip install -q build && python -m build
+      - run: unzip -l dist/*.whl | grep -c "profile_ui/screen/" | grep -qx 3
+      - name: Release
+        if: github.ref_type == 'tag'
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Crosshire Profile ${GITHUB_REF_NAME#v}" --generate-notes
+        env: {GH_TOKEN: "${{ github.token }}"}
