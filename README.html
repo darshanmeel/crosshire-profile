@@ -8,7 +8,7 @@
 <h2 id="install-and-start">Install and start</h2>
 <p>Python 3.12 or newer.</p>
 <pre><code>python3 -m venv ~/crosshire-profile
-~/crosshire-profile/bin/pip install &quot;crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.8.0&quot;
+~/crosshire-profile/bin/pip install &quot;crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.9.0&quot;
 ~/crosshire-profile/bin/crosshire-profile-ui
 </code></pre>
 <p>The first install brings the command <code>crosshire-profile</code> along. A clone alone does not: run <code>pip install -e .</code> in it once.</p>
@@ -27,11 +27,11 @@
 <p><strong>The coloured line says what you may do:</strong> green may be passed on, amber and red stay on this computer. Such a file needs a second yes, and its name says so.</p>
 </li>
 <li>
-<p><strong>Several tables start with a map:</strong> all tables with the columns that link them, the faults in groups, then each table. A single table opens at once.</p>
+<p><strong>Several tables start with what to look at first:</strong> the largest fault of each kind, what it does to a join or a sum, and a button to the column. Below it the map of all tables with the columns that link them, all faults by kind, then each table. A single table opens at once.</p>
 </li>
 <li>
-<p><strong>Each table has four tabs:</strong> Columns as pictures or as a list, Links, Rules, and what to look at. Nulls and a few very high values stand apart, because they are mostly normal.</p>
-<p><img src="images/screen-table.png" alt="The table orders: each column as a small picture" /></p>
+<p><strong>Each table has four tabs:</strong> Columns as a list or as cards, Links, Rules, and what to look at. Columns that stand out come first, the others below. Nulls and a few very high values stand apart, because they are mostly normal.</p>
+<p><img src="images/screen-table.png" alt="The table orders: the columns that stand out first, each with its spread" /></p>
 </li>
 <li>
 <p><strong>Click a column to see it from every side:</strong> its figures, spread, frequent values, patterns and lengths of texts, weekdays, hours, months, how often a value comes back, and its rules with other columns.</p>

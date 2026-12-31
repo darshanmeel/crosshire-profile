@@ -10,7 +10,7 @@
 Python 3.12 or newer.
 ```
 python3 -m venv ~/crosshire-profile
-~/crosshire-profile/bin/pip install "crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.8.0"
+~/crosshire-profile/bin/pip install "crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.9.0"
 ~/crosshire-profile/bin/crosshire-profile-ui
 ```
 
@@ -29,10 +29,10 @@ python3 -m venv ~/crosshire-profile
 ## What you do there
 Four steps: **Load** a file, a folder or a database, **Profile** it, **Make** rows, **Check** them. "Do all steps, anonymised" does it in one go. The page is light; "Dark look" at the top right switches it, and the browser keeps your choice.
 - **The coloured line says what you may do:** green may be passed on, amber and red stay on this computer. Such a file needs a second yes, and its name says so.
-- **Several tables start with a map:** all tables with the columns that link them, the faults in groups, then each table. A single table opens at once.
-- **Each table has four tabs:** Columns as pictures or as a list, Links, Rules, and what to look at. Nulls and a few very high values stand apart, because they are mostly normal.
+- **Several tables start with what to look at first:** the largest fault of each kind, what it does to a join or a sum, and a button to the column. Below it the map of all tables with the columns that link them, all faults by kind, then each table. A single table opens at once.
+- **Each table has four tabs:** Columns as a list or as cards, Links, Rules, and what to look at. Columns that stand out come first, the others below. Nulls and a few very high values stand apart, because they are mostly normal.
 
-  ![The table orders: each column as a small picture](images/screen-table.png)
+  ![The table orders: the columns that stand out first, each with its spread](images/screen-table.png)
 - **Click a column to see it from every side:** its figures, spread, frequent values, patterns and lengths of texts, weekdays, hours, months, how often a value comes back, and its rules with other columns.
 
   ![One column: its figures, spread, weekdays, hours and months](images/screen-profile.png)

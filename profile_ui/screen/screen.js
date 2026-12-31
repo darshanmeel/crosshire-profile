@@ -1,7 +1,7 @@
 "use strict";
 // Real values are only drawn: they never go into the address, the console or the store of the browser. The store holds the key of this tab, nothing else.
 const STEPS = [["load", "Load"], ["profile", "Profile"], ["make", "Make"], ["check", "Check"]];
-let state = { steps: {}, job: null }, view = "load", table = 0, home = true, tab = "Columns", cards = true, only = "", column = null, chosen = null, repeats = false, kind = "", part = {}, page = 0, find = "", all = false, whole = null, asked = 0, key = "", loaded = "", focused = "";
+let state = { steps: {}, job: null }, view = "load", table = 0, home = true, tab = "Columns", cards = false, only = "", column = null, chosen = null, repeats = false, kind = "", part = {}, page = 0, find = "", all = false, whole = null, asked = 0, key = "", loaded = "", focused = "";
 const form = { source: "", tables: "", limit: "", no_header: false, yes: false, anonymize: true, hide: "", keep_values: "", rows: "", times: "", format: "parquet", seed: "1" };
 const $ = id => document.getElementById(id), num = n => n == null ? "not known" : Number(n).toLocaleString("en-US"), list = t => t.split(",").map(x => x.trim()).filter(Boolean);
 const size = b => b == null ? "" : b < 1048576 ? `${num(Math.ceil(b / 1024))} KB` : `${num(+(b / 1048576).toPrecision(3))} MB`;
@@ -144,11 +144,13 @@ const VIEWS = {
     const pick = i => { column = i; draw(); scrollTo(0, 0); };
     if (c) return beside(column_page(d, c, pick));
     const wrong = whole.faults.filter(f => f.table === d.name), keys = whole.links.filter(l => l.how === "key" && (l.from === d.name || l.to === d.name));
-    const TABS = [["Columns", d.columns.length], ["Links", keys.length], ["Rules", d.rules.length], ["To look at", wrong.filter(f => !f.normal).length]].filter(([name, n]) => n || name === "Columns" || name === "To look at" && wrong.length);
+    d.columns.forEach(c => { c.said = [...c.marks, ...wrong.filter(f => !f.normal && KNOWN[f.kind] && f.column && f.column.split(" + ").includes(c.name)).map(f => `${f.share} ${KNOWN[f.kind]}`)]; });
+    const odd = d.columns.filter(c => c.said.length), real = wrong.filter(f => !f.normal).length;
+    const TABS = [["Columns", d.columns.length], ["Links", keys.length], ["Rules", d.rules.length], ["To look at", real]].filter(([name, n]) => n || name === "Columns" || name === "To look at" && wrong.length);
     if (!TABS.some(x => x[0] === tab)) tab = "Columns";
-    const shown = { Columns: () => [h("p", { className: "row" }, ["Cards", "List"].map((x, i) => h("button", { className: "pickone", "aria-pressed": String(cards === !i), onclick: () => { cards = !i; draw(); } }, x)), h("span", { className: "dim" }, "Click a column to see it from every side.")), cards ? column_cards(d, pick) : column_list(d, pick)],
+    const shown = { Columns: () => [h("p", { className: "row" }, ["List", "Cards"].map((x, i) => h("button", { className: "pickone", "aria-pressed": String(cards === !!i), onclick: () => { cards = !!i; draw(); } }, x)), h("span", { className: "dim" }, "Click a column to see it from every side.")), cards ? column_cards(d, pick, odd) : column_list(d, pick, odd)],
       Links: () => links_card(d.name), Rules: () => [rules_card(d.name, d.rules), rule_groups(d.rules)], "To look at": () => h("section", { className: "card" }, fault_groups(wrong, true)) };
-    return beside(h("div", {}, h("div", { className: "head" }, h("div", {}, h("h2", { className: "mono" }, d.name), h("p", { className: "dim" }, `${num(d.rows)} rows${d.key ? ", key: " + d.key : ""}`), d.comment && h("p", {}, d.comment), h("ul", {}, d.facts.map(f => h("li", {}, f)))), d.months ? h("div", { className: "months" }, drawn(d.months), h("p", { className: "dim" }, d.span)) : null),
+    return beside(h("div", {}, h("div", { className: "head" }, h("div", {}, h("h2", { className: "mono" }, d.name), h("p", { className: "dim" }, `${num(d.rows)} rows${d.key ? ", key: " + d.key : ""}. ${real ? plural(real, "fault") : "No fault found"}, ${odd.length} of ${plural(d.columns.length, "column")} stand out.`), d.comment && h("p", {}, d.comment), h("ul", {}, d.facts.map(f => h("li", {}, f)))), d.months ? h("div", { className: "months" }, drawn(d.months), h("p", { className: "dim" }, d.span)) : null),
       h("div", { className: "tabs", role: "group", "aria-label": `What to see of ${d.name}` }, TABS.map(([name, n]) => h("button", { "aria-pressed": String(name === tab), onclick: () => { tab = name; draw(); } }, name, h("span", { className: "dim" }, ` ${num(n)}`)))), shown[tab](), many ? null : about));
   },
 
@@ -195,9 +197,10 @@ function all_tables(to, about) {
   const line = t => h("tr", {}, h("td", {}, h("button", { className: "link mono", onclick: () => go_table(t.name) }, t.name)), h("td", { className: "n" }, num(t.rows)), h("td", { className: "n" }, num(t.columns)), h("td", { className: "mono" }, t.key), h("td", { className: "n" }, num(t.rules)), h("td", { className: "n" }, t.faults ? h("span", { className: "mark" }, num(t.faults)) : "0"));
   return h("div", {}, h("h2", {}, `${plural(whole.tables.length, "table")}, ${wrong.length ? plural(wrong.length, "fault") + " to look at" : "no fault found"}`),
     h("dl", { className: "strip whole" }, [["Tables", whole.tables.length], ["Rows", sum("rows")], ["Columns", sum("columns")], ["Links by a key", keys.length], ["Faults", wrong.length]].map(([name, n]) => h("div", {}, h("dt", {}, name), h("dd", {}, num(n))))),
+    look_first(wrong),
     keys.length ? h("section", { className: "card links" }, h("h4", {}, "How they are linked"), linked.size > 30 ? h("p", {}, "Too many tables for one picture. Click a table to see what it is linked to.") : table_map(keys),
       h("p", { className: "dim" }, "Lines run from column to column. Amber: some rows point to a row that is not there. Click a table or a column to go there."), free.length ? h("p", {}, "Not linked by a key: ", h("span", { className: "mono" }, free.map(t => t.name).join(", "))) : null) : null,
-    h("section", { className: "card" }, h("h4", {}, "What to look at"), whole.faults.length ? fault_groups(whole.faults) : h("p", {}, "Nothing stands out.")),
+    h("section", { className: "card" }, h("h4", {}, wrong.length ? `All ${plural(wrong.length, "fault")}, by kind` : "What to look at"), whole.faults.length ? fault_groups(whole.faults) : h("p", {}, "Nothing stands out.")),
     h("section", { className: "card" }, h("h4", {}, "The tables"), h("div", { className: "wide" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Table"), ["Rows", "Columns"].map(x => h("th", { className: "n" }, x)), h("th", {}, "Key"), ["Rules", "Faults"].map(x => h("th", { className: "n" }, x)))), h("tbody", {}, whole.tables.map(line))))), about);
 }
 // parents on the left, each table as far right as its longest way. A link that closes a circle is left out of the picture
@@ -210,9 +213,17 @@ function table_map(keys) {
   return [map, goes_on(map)];
 }
 const goes_on = map => { const more = h("p", { className: "dim", hidden: true }, "The picture goes on to the right: scroll it sideways."); setTimeout(() => { more.hidden = map.scrollWidth <= map.clientWidth + 2; }, 30); return more; };
+// what goes wrong when nobody repairs it, for each kind of server.py
+const HARM = { "Rows point to a row that is not there": "An inner join drops these rows.", "Rows stand twice": "A join or a sum counts them twice.", "A rule is broken in some rows": "All other rows follow it.", "The same value in several spellings": "A GROUP BY counts each spelling on its own.", "Empty text instead of null": "IS NULL does not find them." };
+const place_of = f => f.table + (f.column ? "." + f.column : ""), go_fault = f => f.column ? go_column(JSON.stringify([f.table, f.column.split(" + ")[0]])) : go_table(f.table);
+function look_first(faults) {
+  const first = [...new Set(faults.map(f => f.kind))].map(k => faults.find(f => f.kind === k)).slice(0, 4);          // the server sends the largest share first
+  return first.length ? h("section", { className: "card" }, h("h4", {}, "Look at these first"), first.map(f => h("div", { className: "first" }, h("b", {}, f.share), h("div", {}, h("strong", {}, f.kind), h("p", {}, h("span", { className: "mono" }, place_of(f)), ` ${f.text}. ${HARM[f.kind] || ""}`)),
+    h("button", { onclick: () => go_fault(f), "aria-label": `Show ${place_of(f)}` }, f.column ? "Show the column" : "Show the table")))) : null;
+}
 function fault_groups(faults, open) {
   const kinds = [...new Set(faults.map(f => f.kind))].map(k => [k, faults.filter(f => f.kind === k)]).sort((a, b) => a[1][0].normal - b[1][0].normal), top = Math.max(...kinds.map(k => k[1].length));
-  const place = f => h("button", { className: "link mono", onclick: () => f.column ? go_column(JSON.stringify([f.table, f.column.split(" + ")[0]])) : go_table(f.table) }, f.table + (f.column ? "." + f.column : ""));
+  const place = f => h("button", { className: "link mono", onclick: () => go_fault(f) }, place_of(f));
   const group = ([k, some]) => h("details", { className: "rule kind", open: !!open && !some[0].normal }, h("summary", {}, h("span", {}, k), h("i", { className: some[0].normal ? "calm" : "", style: `--w:${some.length / top * 100}%` }), h("b", {}, some.length)),
     h("ul", {}, some.map(f => h("li", {}, place(f), ` ${f.share} `, h("span", { className: "dim" }, f.text), f.also.length ? h("details", {}, h("summary", {}, `The same rows most likely break ${plural(f.also.length, "more rule")}`), h("ul", {}, f.also.map(x => h("li", {}, x)))) : null))));
   const normal = kinds.filter(k => k[1][0].normal), real = kinds.filter(k => !k[1][0].normal);
@@ -228,16 +239,19 @@ function spread_bars(c) {
   const top = Math.max(...bars), said = x => c.numbers ? figure(x) : new Date(x).toISOString().slice(0, 10);
   return [h("div", { className: "spread", role: "img", "aria-label": `Spread of ${c.name}, ${said(low)} to ${said(high)}` }, bars.map(b => h("i", { style: `height:${b / top * 100}%` }))), h("p", { className: "ends dim" }, h("span", {}, said(low)), h("span", {}, said(end))), far ? h("p", { className: "small" }, `5 % are higher, up to ${said(high)}`) : null];
 }
-function column_cards(d, pick) {
+// faults that the marks of a column do not name
+const KNOWN = { "Rows point to a row that is not there": "point to no row", "Rows stand twice": "share their key", "A rule is broken in some rows": "break a rule" };
+const in_two = (d, odd) => odd.length && odd.length < d.columns.length ? [["Look at these first", odd], [`${plural(d.columns.length - odd.length, "column")} without anything odd`, d.columns.filter(c => !odd.includes(c))]] : [["", d.columns]];
+function column_cards(d, pick, odd) {
   const patterns = c => c.text && c.text.patterns && c.text.patterns.length ? [bar_list(c.text.patterns.slice(0, 3)), h("p", { className: "small dim" }, "Shapes: A = a capital, a = a small letter, 9 = a digit")] : null;
   const inside = c => (c.distinct > 12 && spread_bars(c)) || (c.values && c.values.length ? bar_list(c.values.slice(0, 4)) : null) || spread_bars(c) || patterns(c) || h("p", { className: "dim" }, c.words || "No figures.");
-  return h("div", { className: "pictures" }, d.columns.map((c, i) => h("section", { className: "card column", onclick: e => { if (e.target.tagName !== "BUTTON" && !String(getSelection())) pick(i); } }, h("h4", {}, h("button", { className: "link mono", onclick: () => pick(i) }, c.name), h("span", { className: "dim" }, c.kind)), h("div", {}, inside(c)),
-    h("p", { className: "foot" }, h("span", { className: "dim" }, [c.distinct == null ? "" : c.distinct_share === 1 ? "another value in each row" : `${num(c.distinct)} different`, c.nulls && c.nulls < .2 ? `${pct(c.nulls)} empty` : ""].filter(Boolean).join(", ")), c.marks.map(m => h("span", { className: "mark" }, m))))));
+  return in_two(d, odd).map(([title, some]) => [title && h("h3", {}, title), h("div", { className: "pictures" }, some.map(c => h("section", { className: "card column", onclick: e => { if (e.target.tagName !== "BUTTON" && !String(getSelection())) pick(d.columns.indexOf(c)); } }, h("h4", {}, h("button", { className: "link mono", onclick: () => pick(d.columns.indexOf(c)) }, c.name), h("span", { className: "dim" }, c.kind)), h("div", {}, inside(c)),
+    h("p", { className: "foot" }, h("span", { className: "dim" }, [c.distinct == null ? "" : c.distinct_share === 1 ? "another value in each row" : `${num(c.distinct)} different`, c.nulls && c.nulls < .2 ? `${pct(c.nulls)} empty` : ""].filter(Boolean).join(", ")), c.said.map(m => h("span", { className: "mark" }, m))))))]);
 }
-const column_list = (d, pick) => h("div", { className: "wide" }, h("table", {}, h("thead", {}, h("tr", {}, ["Column", "Kind"].map(x => h("th", {}, x)), ["Empty", "Different"].map(x => h("th", { className: "n" }, x)), ["Spread", "Lowest to highest", "Most frequent", "Stands out"].map(x => h("th", {}, x)))),
-  h("tbody", {}, d.columns.map((x, i) => { const ends = (x.numbers || x.times || {}).ends, length = x.text && x.text.length; return h("tr", {}, h("td", {}, h("button", { className: "link mono", onclick: () => pick(i) }, x.name)), h("td", {}, x.kind), h("td", { className: "n" }, pct(x.nulls)),
-    h("td", { className: "n" }, x.distinct == null ? "" : num(x.distinct), h("small", { className: "dim" }, x.distinct_share ? ` ${pct(x.distinct_share)}` : "")), h("td", {}, drawn(x.drawing)), h("td", { className: "mono" }, ends ? `${figure(ends[0])} to ${figure(ends[1])}` : length ? h("span", { className: "dim" }, `length ${figure(length.ends[0])}${length.ends[0] === length.ends[1] ? "" : " to " + figure(length.ends[1])}`) : ""),
-    h("td", {}, x.values && x.values.length ? [h("span", { className: "mono" }, figure(x.values[0][0])), h("small", { className: "dim" }, " " + pct(x.values[0][1]))] : ""), h("td", {}, x.marks.map(m => h("span", { className: "mark" }, m)))); }))));
+const column_list = (d, pick, odd) => h("section", { className: "card" }, h("div", { className: "wide" }, h("table", { className: "columns" }, h("thead", {}, h("tr", {}, ["Column", "Kind"].map(x => h("th", {}, x)), ["Empty", "Different"].map(x => h("th", { className: "n" }, x)), ["Spread", "Lowest to highest", "Most frequent", "Stands out"].map(x => h("th", {}, x)))),
+  in_two(d, odd).map(([title, some]) => h("tbody", {}, title && h("tr", { className: "part" }, h("th", { colSpan: 8, scope: "rowgroup" }, title)), some.map(x => { const bars = x.distinct > 12 && spread_bars(x), ends = (x.numbers || x.times || {}).ends, length = x.text && x.text.length; return h("tr", {}, h("td", {}, h("button", { className: "link mono", onclick: () => pick(d.columns.indexOf(x)) }, x.name)), h("td", {}, x.kind), h("td", { className: "n" }, pct(x.nulls)),
+    h("td", { className: "n" }, x.distinct == null ? "" : num(x.distinct), h("small", { className: "dim" }, x.distinct_share ? ` ${pct(x.distinct_share)}` : "")), h("td", { className: "mini" }, bars ? [bars[0], bars[2]] : drawn(x.drawing)), h("td", { className: "mono" }, ends ? `${figure(ends[0])} to ${figure(ends[1])}` : length ? h("span", { className: "dim" }, `length ${figure(length.ends[0])}${length.ends[0] === length.ends[1] ? "" : " to " + figure(length.ends[1])}`) : ""),
+    h("td", {}, x.values && x.values.length ? [h("span", { className: "mono" }, figure(x.values[0][0])), h("small", { className: "dim" }, " " + pct(x.values[0][1]))] : ""), h("td", {}, x.said.map(m => h("span", { className: "mark" }, m)))); }))))));
 
 // --- check: table by table, then what differs, in plain words ---
 const WORDS = { "length of the text": "texts are longer or shorter", "spread": "values lie elsewhere", "outside of the real range": "share of rows below the lowest or above the highest real value", "shares by hour": "other hours of the day", "shares by weekday": "other days of the week", "shares of the values": "values are not as frequent as in the real table", "share of nulls": "share of empty rows",
