@@ -278,14 +278,27 @@ def links(profile):
     return out
 
 
+# how the page groups what stands out: (title, words in the text). The first ones are faults, the ones after None are mostly normal
+KINDS = [("Rows point to a row that is not there", "points to a row"), ("A rule is broken in some rows", "breaks the rule"), ("Rows stand twice", "full copies|looks like a key"),
+         ("The same value in several spellings", "another spelling|space at the"), ("Empty text instead of null", "empty text")]
+NORMAL = {1: "Columns with nulls", 2: "A few very high or low values"}
+
+
+def as_fault(f):
+    from profiler.facts import percent
+    normal = "Stored as another type" if f["text"].startswith("stored as") else NORMAL.get(f["last"])
+    return {"table": f["table"], "column": f["column"], "text": "empty (null)" if f["text"] == "null" else f["text"], "share": percent(f["share"]), "also": f["also"], "normal": bool(normal),
+            "kind": normal or next((title for title, words in KINDS if re.search(words, f["text"])), "Odd or unreadable values")}
+
+
 def overview(work, x):
     from profiler.ask import key_words
     same(work, x, "profile")
     profile, found, wrong = held(work)
     rules = [f for f in found if f["sort"] not in ("relation", "key")]
-    return {"tables": [{"name": t, "rows": i["rows"], "columns": len(i["columns"]), "key": key_words(i) if i.get("keys") else "", "rules": sum(t in f["tables"] for f in rules), "faults": sum(f["table"] == t for f in wrong)} for t, i in profile["tables"].items()],
+    return {"tables": [{"name": t, "rows": i["rows"], "columns": len(i["columns"]), "key": key_words(i) if i.get("keys") else "", "rules": sum(t in f["tables"] for f in rules), "faults": sum(f["table"] == t and not f["last"] for f in wrong)} for t, i in profile["tables"].items()],
             "links": links(profile),
-            "faults": [f"{f['table']}{'.' + f['column'] if f['column'] else ''}: {f['text']}" for f in wrong], "left_out": [str(v) for v in profile.get("left_out") or []], "shows": profile.get("shows_values_of") or []}
+            "faults": [as_fault(f) for f in wrong], "made_up": [f"{t}.{n}" for t, i in profile["tables"].items() for n, c in i["columns"].items() if c["kind"] in ("person", "mail", "phone", "iban", "address", "text", "url")], "left_out": [str(v) for v in profile.get("left_out") or []], "shows": profile.get("shows_values_of") or []}
 
 
 def one_table(work, x):
@@ -328,6 +341,42 @@ def rows(work, x):
         con.close()
 
 
+def related(work, x):
+    """The made rows of other tables that belong to one row: first what points to it, step by step, then what it points to. {table, values} name the row."""
+    same(work, x, "make")
+    keys = [l for l in links(held(work)[0]) if l["how"] == "key" and l["from"] != l["to"]]
+    con, views = made_tables(work)
+    try:
+        start, given = x.get("table"), x.get("values")
+        if start not in views or not isinstance(given, dict):
+            raise ScreenError("There is no such row.")
+        there = {t: {c[0] for c in con.execute(f"SELECT * FROM {views[t]} LIMIT 0").description} for t in views}
+        name = lambda c: '"' + c.replace('"', '""') + '"'
+        given = {c: v for c, v in given.items() if c in there[start]}
+        if not given:
+            raise ScreenError("There is no such row.")
+        # a row is found again by all its values, equal rows count once
+        asked = {start: f"SELECT * FROM {views[start]} WHERE " + " AND ".join(f"{name(c)}::VARCHAR IS NOT DISTINCT FROM ?" for c in given) + " LIMIT 1"}
+        out, values = [], list(given.values())
+        for down in (True, False):
+            at = [start]
+            while at and len(out) < 12:
+                t = at.pop(0)
+                for l in keys:
+                    here, other = (l["to"], l["from"]) if down else (l["from"], l["to"])
+                    pairs = [(b, a) if down else (a, b) for a, b in l["pairs"]]          # (column here, column there)
+                    if here != t or other in asked or other not in views or any(a not in there[t] or b not in there[other] for a, b in pairs):
+                        continue
+                    asked[other] = f"SELECT * FROM {views[other]} o WHERE EXISTS (SELECT 1 FROM ({asked[t]}) h WHERE " + " AND ".join(f"h.{name(a)}::VARCHAR = o.{name(b)}::VARCHAR" for a, b in pairs) + ")"
+                    count = con.execute(f"SELECT count(*) FROM ({asked[other]})", values).fetchone()[0]
+                    got = con.execute(f"SELECT COLUMNS(*)::VARCHAR FROM ({asked[other]}) LIMIT 5", values)
+                    out.append({"table": other, "by": [b for _, b in pairs], "over": t, "points": down, "there": count, "columns": [c[0] for c in got.description], "rows": got.fetchall()})
+                    at.append(other)
+        return {"related": out}
+    finally:
+        con.close()
+
+
 def files(work, x):
     """Folders and files with tables. Hidden ones are left out, and nothing is opened."""
     here = Path(x.get("path") or Path.home()).expanduser().resolve()
@@ -361,7 +410,7 @@ def ready(work, x):
     return {"address": "/get/" + ticket}
 
 
-ANSWERS = {"/api/state": lambda work, x: state(work), "/api/overview": alone(overview), "/api/table": alone(one_table), "/api/rows": alone(rows), "/api/ready": alone(ready), "/api/files": files, "/api/connections": connections,
+ANSWERS = {"/api/state": lambda work, x: state(work), "/api/overview": alone(overview), "/api/table": alone(one_table), "/api/rows": alone(rows), "/api/related": alone(related), "/api/ready": alone(ready), "/api/files": files, "/api/connections": connections,
            "/api/start": lambda work, x: start(work, x.get("step"), x) or state(work), "/api/stop": lambda work, x: stop(work) or state(work)}
 
 

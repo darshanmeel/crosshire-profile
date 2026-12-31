@@ -1,9 +1,10 @@
 "use strict";
 // Real values are only drawn: they never go into the address, the console or the store of the browser. The store holds the key of this tab, nothing else.
 const STEPS = [["load", "Load"], ["profile", "Profile"], ["make", "Make"], ["check", "Check"]];
-let state = { steps: {}, job: null }, view = "load", table = 0, column = null, chosen = null, repeats = false, kind = "", part = {}, page = 0, find = "", all = false, whole = null, asked = 0, key = "", loaded = "", focused = "";
+let state = { steps: {}, job: null }, view = "load", table = 0, home = true, tab = "Columns", cards = true, only = "", column = null, chosen = null, repeats = false, kind = "", part = {}, page = 0, find = "", all = false, whole = null, asked = 0, key = "", loaded = "", focused = "";
 const form = { source: "", tables: "", limit: "", no_header: false, yes: false, anonymize: true, hide: "", keep_values: "", rows: "", times: "", format: "parquet", seed: "1" };
 const $ = id => document.getElementById(id), num = n => n == null ? "not known" : Number(n).toLocaleString("en-US"), list = t => t.split(",").map(x => x.trim()).filter(Boolean);
+const size = b => b == null ? "" : b < 1048576 ? `${num(Math.ceil(b / 1024))} KB` : `${num(+(b / 1048576).toPrecision(3))} MB`;
 const plural = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
 
 function h(tag, more = {}, ...inside) {
@@ -19,10 +20,11 @@ async function call(what, x = {}) {
   try { r = await fetch("/api/" + what, { method: "POST", headers: { "X-Profile": key, "Content-Type": "application/json" }, body: JSON.stringify({ seen: Object.fromEntries(Object.entries(state.steps).map(([s, d]) => [s, d.number])), ...x }) }); }
   catch { throw Error("The program does not answer. It may have been ended: start it again with crosshire-profile-ui."); }
   const said = await r.json();
-  if (r.status === 409) { state = await call("state"); whole = null; table = page = 0; column = null; setTimeout(() => { draw(said.error); if (running()) follow(); }); }
+  if (r.status === 409) { state = await call("state"); fresh(); setTimeout(() => { draw(said.error); if (running()) follow(); }); }
   if (!r.ok) throw Error(said.error || "That did not work.");
   return said;
 }
+const fresh = () => { whole = null; table = page = 0; column = null; home = true; tab = "Columns"; only = ""; };
 const running = () => state.job && state.job.running;
 const result = s => state.steps[s] && state.steps[s].result;
 
@@ -32,7 +34,7 @@ async function start(step, onward) {
   if (step === "load" && form.source !== loaded) Object.assign(form, { hide: "", keep_values: "", rows: "", times: "" });          // wishes for other tables
   try {
     state = await call("start", { ...form, step, onward: all, source: form.source, tables: list(form.tables), hide: list(form.hide), keep_values: list(form.keep_values) });
-    whole = null; table = page = 0; column = null; draw(); follow();
+    fresh(); draw(); follow();
   } catch (e) { all = false; draw(e.message); }
 }
 async function follow() {
@@ -103,7 +105,7 @@ const go = (step, name, more) => h("p", { className: "row", style: "margin-top:2
 
 const VIEWS = {
   async load() {
-    const got = result("load"), browse = h("div"), known = h("div");
+    const got = result("load"), measured = (result("profile") || {}).tables || {}, sizes = got && got.tables.some(t => t.bytes != null), counted = got && got.tables.some(t => (t.rows ?? measured[t.table]) != null), browse = h("div"), known = h("div");
     const open = async path => {
       try {
         const d = await call("files", { path });
@@ -123,29 +125,31 @@ const VIEWS = {
       text("source", "File, folder or database connection", "CSV, JSON, Parquet, DuckDB, SQLite, postgres:shop/public"), h("p", { className: "row", style: "margin-top:8px" }, h("button", { onclick: () => open(form.source.startsWith("/") ? form.source.replace(/\/[^/]*\.[^/]*$/, "") : "") }, "Look for files"), h("button", { onclick: connections }, "Show known connections")), browse, known,
       h("details", { open: !!(form.tables || form.limit) }, h("summary", {}, "Only a part, and other options"), text("tables", "Only these tables", "databases only, with commas"), text("limit", "At most about so many rows of each table", "databases only; joins stay", number), tick("no_header", "The CSV files have no line with column names"), tick("yes", "Read more than 5 million rows")),
       h("p", { className: "row", style: "margin-top:22px" }, h("button", { className: got ? "" : "go", onclick: () => start("load") }, got ? "Load again" : "Load tables"))),
-      got && h("div", {}, h("h2", {}, plural(got.tables.length, "table")), h("div", { className: "wide" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Table"), h("th", { className: "n" }, "Rows"))), h("tbody", {}, got.tables.map(t => h("tr", {}, h("td", { className: "mono" }, t.table), h("td", { className: "n" }, t.rows == null ? "counted later" : num(t.rows))))))), h("p", { className: "row", style: "margin-top:18px" }, h("button", { className: "go", onclick: () => { form.anonymize = true; start("profile", true); } }, "Do all steps, anonymised"), h("button", { onclick: () => { view = "profile"; draw(); } }, "Step by step"))));
+      got && h("div", {}, h("h2", {}, plural(got.tables.length, "table")), h("div", { className: "wide" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Table"), sizes && h("th", { className: "n" }, "Size"), counted && h("th", { className: "n" }, "Rows"))), h("tbody", {}, got.tables.map(t => h("tr", {}, h("td", { className: "mono" }, t.table), sizes && h("td", { className: "n" }, size(t.bytes)), counted && h("td", { className: "n" }, num(t.rows ?? measured[t.table]))))))), counted ? null : h("p", { className: "dim" }, "The next step counts the rows."), h("p", { className: "row", style: "margin-top:18px" }, h("button", { className: "go", onclick: () => { form.anonymize = true; start("profile", true); } }, "Do all steps, anonymised"), h("button", { onclick: () => { view = "profile"; draw(); } }, "Step by step"))));
   },
 
   async profile() {
     if (!result("profile")) return h("div", { className: "form" }, h("h2", {}, "Measure the tables"), h("p", {}, "The profile holds figures, spreads, relations and rules. It is what made rows are made from."), profile_form());
     whole ||= await call("overview");
-    const d = await call("table", { table }), c = column == null ? null : d.columns[typeof column === "string" ? column = Math.max(0, d.columns.findIndex(x => x.name === column)) : column];
-    const names = h("nav", { "aria-label": "Tables" }, h("h3", { style: "margin-top:0" }, plural(whole.tables.length, "table")), whole.tables.length > 12 && h("input", { value: find, placeholder: "Find a table", "aria-label": "Find a table", oninput: e => { find = e.target.value.toLowerCase(); fill(); } }));
-    const ul = h("ul", { className: "names" }), fill = () => ul.replaceChildren(...whole.tables.map((t, i) => [t, i]).filter(([t]) => t.name.toLowerCase().includes(find)).map(([t, i]) => h("li", {}, h("button", { "aria-current": i === table ? "true" : null, onclick: () => { table = i; column = chosen = null; draw(); } }, h("span", { className: "mono" }, t.name), h("span", {}, num(t.rows))))));
-    fill(); names.append(ul);
-    const part = (title, lines) => h("details", {}, h("summary", {}, `${title} (${lines.length})`), h("ul", {}, lines.map(x => h("li", {}, x))));
-    const pick = i => { column = i; draw(); scrollTo(0, 0); };
-    const others = h("section", { style: "margin-top:36px" }, h("h2", {}, "About this profile"), part("Faults and oddities", whole.faults), part("Left out on purpose", whole.left_out), whole.shows.length ? part("Columns whose real texts stand in the profile: read through them", whole.shows) : null,
+    const many = whole.tables.length > 1, to = i => { home = i == null; table = i ?? 0; column = chosen = null; draw(); scrollTo(0, 0); };
+    const ul = h("ul", { className: "names" }), fill = () => ul.replaceChildren(...whole.tables.map((t, i) => [t, i]).filter(([t]) => t.name.toLowerCase().includes(find)).map(([t, i]) => h("li", {}, h("button", { "aria-current": !home && i === table ? "true" : null, onclick: () => to(i) }, h("span", { className: "mono" }, t.name), h("span", {}, num(t.rows))))));
+    fill();
+    const beside = page => many ? h("div", { className: "lists" }, h("nav", { "aria-label": "Tables" }, h("ul", { className: "names one" }, h("li", {}, h("button", { "aria-current": home ? "true" : null, onclick: () => to(null) }, h("span", {}, "All tables"), h("span", {}, num(whole.tables.length))))),
+      whole.tables.length > 12 && h("input", { value: find, placeholder: "Find a table", "aria-label": "Find a table", oninput: e => { find = e.target.value.toLowerCase(); fill(); } }), ul), page) : page;
+    const list_of = (title, lines) => lines.length ? h("details", {}, h("summary", {}, `${title} (${lines.length})`), h("ul", {}, lines.map(x => h("li", {}, x)))) : null;
+    const about = h("section", { className: "card" }, h("h4", {}, "About this profile"), list_of("Left out on purpose", whole.left_out), list_of("Columns whose real texts stand in the profile: read through them", whole.shows),
       h("details", {}, h("summary", {}, "Measure again with other options"), h("div", { className: "form" }, profile_form())));
-    names.append(h("button", { className: "link", onclick: () => others.scrollIntoView() }, "Faults, what was left out, measure again"));
-    if (c) return h("div", { className: "lists" }, names, column_page(d, c, pick));
-    return h("div", { className: "lists" }, names, h("div", {}, h("h2", { className: "mono" }, d.name), h("p", { className: "dim" }, `${num(d.rows)} rows${d.key ? ", key: " + d.key : ""}`), d.comment && h("p", {}, d.comment), h("ul", {}, d.facts.map(f => h("li", {}, f))), d.months && [drawn(d.months), h("p", { className: "dim" }, d.span)],
-      h("p", { className: "dim" }, "Click a column to see it from every side."),
-      h("div", { className: "wide" }, h("table", {}, h("thead", {}, h("tr", {}, ["Column", "Kind"].map(x => h("th", {}, x)), ["Empty", "Different"].map(x => h("th", { className: "n" }, x)), ["Spread", "Lowest to highest", "Most frequent", "Stands out"].map(x => h("th", {}, x)))),
-        h("tbody", {}, d.columns.map((x, i) => { const ends = (x.numbers || x.times || {}).ends, length = x.text && x.text.length; return h("tr", {}, h("td", {}, h("button", { className: "link mono", onclick: () => pick(i) }, x.name)), h("td", {}, x.kind), h("td", { className: "n" }, pct(x.nulls)),
-          h("td", { className: "n" }, x.distinct == null ? "" : num(x.distinct), h("small", { className: "dim" }, x.distinct_share ? ` ${pct(x.distinct_share)}` : "")), h("td", {}, drawn(x.drawing)), h("td", { className: "mono" }, ends ? `${figure(ends[0])} to ${figure(ends[1])}` : length ? h("span", { className: "dim" }, `length ${figure(length.ends[0])}${length.ends[0] === length.ends[1] ? "" : " to " + figure(length.ends[1])}`) : ""),
-          h("td", {}, x.values && x.values.length ? [h("span", { className: "mono" }, figure(x.values[0][0])), h("small", { className: "dim" }, " " + pct(x.values[0][1]))] : ""), h("td", {}, x.marks.map(m => h("span", { className: "mark" }, m)))); })))),
-      links_card(d.name), d.rules.length ? [rules_card(d.name, d.rules), h("h3", {}, `Rules of ${d.name}`), rule_groups(d.rules)] : null, others));
+    if (many && home) return beside(all_tables(to, about));
+    const d = await call("table", { table }), c = column == null ? null : d.columns[typeof column === "string" ? column = Math.max(0, d.columns.findIndex(x => x.name === column)) : column];
+    const pick = i => { column = i; draw(); scrollTo(0, 0); };
+    if (c) return beside(column_page(d, c, pick));
+    const wrong = whole.faults.filter(f => f.table === d.name), keys = whole.links.filter(l => l.how === "key" && (l.from === d.name || l.to === d.name));
+    const TABS = [["Columns", d.columns.length], ["Links", keys.length], ["Rules", d.rules.length], ["To look at", wrong.filter(f => !f.normal).length]].filter(([name, n]) => n || name === "Columns" || name === "To look at" && wrong.length);
+    if (!TABS.some(x => x[0] === tab)) tab = "Columns";
+    const shown = { Columns: () => [h("p", { className: "row" }, ["Cards", "List"].map((x, i) => h("button", { className: "pickone", "aria-pressed": String(cards === !i), onclick: () => { cards = !i; draw(); } }, x)), h("span", { className: "dim" }, "Click a column to see it from every side.")), cards ? column_cards(d, pick) : column_list(d, pick)],
+      Links: () => links_card(d.name), Rules: () => [rules_card(d.name, d.rules), rule_groups(d.rules)], "To look at": () => h("section", { className: "card" }, fault_groups(wrong, true)) };
+    return beside(h("div", {}, h("div", { className: "head" }, h("div", {}, h("h2", { className: "mono" }, d.name), h("p", { className: "dim" }, `${num(d.rows)} rows${d.key ? ", key: " + d.key : ""}`), d.comment && h("p", {}, d.comment), h("ul", {}, d.facts.map(f => h("li", {}, f)))), d.months ? h("div", { className: "months" }, drawn(d.months), h("p", { className: "dim" }, d.span)) : null),
+      h("div", { className: "tabs", role: "group", "aria-label": `What to see of ${d.name}` }, TABS.map(([name, n]) => h("button", { "aria-pressed": String(name === tab), onclick: () => { tab = name; draw(); } }, name, h("span", { className: "dim" }, ` ${num(n)}`)))), shown[tab](), many ? null : about));
   },
 
   async make() {
@@ -153,27 +157,123 @@ const VIEWS = {
       form.rows && text("rows", "Rows of the biggest table", "the others grow with it", number), h("label", { htmlFor: "format" }, "Format"), h("select", { id: "format", onchange: e => form.format = e.target.value }, ["parquet", "csv", "json", "duckdb"].map(f => h("option", { value: f, selected: f === form.format }, f))), text("seed", "Seed", "the same seed gives the same rows", number)];
     if (!got) return h("div", { className: "form" }, h("h2", {}, "Make new rows"), h("p", {}, "They come from the profile alone. When the profile is anonymised, they are then compared with the real tables."), options, go("make", "Make rows"), no_copy());
     const d = await call("rows", { table, page }), last = Math.max(0, Math.ceil(d.there / 50) - 1);
+    whole ||= await call("overview");
+    const linked = whole.links.some(l => l.how === "key" && l.from !== l.to && [l.from, l.to].includes(d.name)), belongs = h("section", { "aria-live": "polite" });
+    const cells = r => r.map(v => h("td", { title: v ?? "", className: v == null ? "dim" : "" }, v ?? "empty")), body = h("tbody", {}, d.rows.map((r, i) => { const tr = h("tr", linked ? { className: "pick", onclick: () => follow_row(i) } : {}, cells(r)); if (linked) tr.firstChild.replaceChildren(h("button", { className: "link mono" }, r[0] ?? "empty")); return tr; }));
+    const follow_row = async i => {
+      const mine = asked, name = d.rows[i][0] ?? "this row"; [...body.children].forEach((tr, k) => tr.classList.toggle("on", k === i)); belongs.dataset.row = i;
+      let said; try { said = (await call("related", { table: d.name, values: Object.fromEntries(d.columns.map((c, k) => [c, d.rows[i][k]])) })).related; } catch (e) { if (mine === asked) belongs.replaceChildren(h("p", { className: "error" }, e.message)); return; }
+      if (mine !== asked || belongs.dataset.row !== String(i)) return;
+      const some = said.filter(t => t.there), none = said.filter(t => !t.there);
+      belongs.replaceChildren(h("h3", {}, "What belongs to ", h("span", { className: "mono" }, name)), h("p", { className: "dim" }, "The keys fit across the made tables, so joins work as they do in the real ones. Click another row to follow it."),
+        h("div", { className: "pictures wider" }, some.map(t => h("section", { className: "card" }, h("h4", {}, h("span", { className: "mono" }, t.table), h("span", { className: "dim" }, `${plural(t.there, "row")}, ${t.points ? "" : `${t.over} points to it `}by ${t.by.join(" + ")}`)), h("div", { className: "wide" }, h("table", { className: "rows" }, h("thead", {}, h("tr", {}, t.columns.map(c => h("th", {}, c)))), h("tbody", {}, t.rows.map(r => h("tr", {}, cells(r)))))), t.there > t.rows.length ? h("p", { className: "dim" }, `and ${num(t.there - t.rows.length)} more`) : null))),
+        none.length ? h("p", { className: "dim" }, `No row in ${none.map(t => t.table).join(", ")}.`) : "");
+    };
+    if (linked && d.rows.length) follow_row(0);
     return h("div", { className: "lists" }, h("nav", { "aria-label": "Tables" }, h("ul", { className: "names" }, d.tables.map((t, i) => h("li", {}, h("button", { "aria-current": i === table ? "true" : null, onclick: () => { table = i; page = 0; draw(); } }, h("span", { className: "mono" }, t), h("span", {}, num((got.made || {})[t])))))), h("details", {}, h("summary", {}, "Make other rows"), options, go("make", "Make rows")), no_copy()),
       h("div", {}, h("h2", { className: "mono" }, d.name), h("p", { className: "dim" }, `Made rows ${num(page * 50 + 1)} to ${num(Math.min(d.there, page * 50 + 50))} of ${num(d.there)}`),
         h("p", { className: "row" }, h("button", { disabled: !page, onclick: () => { page--; draw(); } }, "Back"), h("button", { disabled: page >= last, onclick: () => { page++; draw(); } }, "Next"), h("span", { className: "dim" }, "This table as"), ["csv", "parquet", "xlsx"].map(f => h("button", { onclick: () => save({ what: "table", table, as: f }, d.name, "make") }, f === "xlsx" ? "Excel" : f === "csv" ? "CSV" : "Parquet"))),
-        h("div", { className: "wide" }, h("table", { className: "rows" }, h("thead", {}, h("tr", {}, d.columns.map(c => h("th", {}, c)))), h("tbody", {}, d.rows.map(r => h("tr", {}, r.map(v => h("td", { title: v ?? "", className: v == null ? "dim" : "" }, v ?? "empty")))))))));
+        likeness(d.name), h("div", { className: "wide tall" }, h("table", { className: "rows" }, h("thead", {}, h("tr", {}, d.columns.map(c => h("th", {}, c)))), body)), belongs));
   },
 
   async check() {
     const r = result("check");
     if (!r) return h("div", { className: "form" }, h("h2", {}, "Compare made rows with the real tables"), h("p", {}, "How alike are they, and does anything real stand in them?"), go("check", "Compare"));
-    const bad = r.safe.filter(x => x.passed === false);
-    const show = x => x == null ? "" : typeof x === "number" ? (Math.abs(x) >= 100 ? num(Math.round(x)) : +x.toPrecision(3)) : String(x);
-    return h("div", {}, h("h2", {}, headline(r)), h("p", { className: "dim" }, "Some differences are usual: made rows follow the profile, not each row. The greater a distance, the less alike."),
-      bad.length ? [h("h3", {}, "Found again"), h("ul", {}, bad.map(x => h("li", {}, x.text)))] : null,
-      h("h3", {}, "Clearly different"), h("div", { className: "wide" }, h("table", { className: "stack" }, h("thead", {}, h("tr", {}, ["Table", "Columns", "What"].map(x => h("th", {}, x)), ["Real", "Made"].map(x => h("th", { className: "n" }, x)))), h("tbody", {}, r.alike.filter(x => x.word === "differs").slice(0, 100).map(x => h("tr", {}, h("td", { className: "mono" }, x.table), h("td", { className: "mono" }, [x.columns].flat().join(", ")), h("td", {}, x.measure, x.real == null && x.made == null ? h("span", { className: "dim" }, `: ${x.text || "distance " + show(x.distance)}`) : null), h("td", { className: "n", "data-name": x.real == null ? null : "real" }, show(x.real)), h("td", { className: "n", "data-name": x.made == null ? null : "made" }, show(x.made))))))),
-      go("check", "Compare again"));
+    whole ||= await call("overview");
+    return check_page(r);
   },
 };
 function headline(r) {
   const all = Object.values(r.summary), n = all.reduce((k, s) => k + s.of, 0), differ = all.reduce((k, s) => k + s.differs, 0);
   return (r.safe_passed ? "No real value or row was found again. " : "NOT SAFE: real values or rows were found again. ")
     + (!n ? "Nothing could be compared for likeness." : differ === n ? `Nothing is alike: all ${num(n)} comparisons differ.` : differ ? `${num(n - differ)} of ${num(n)} comparisons are alike, ${num(differ)} differ${differ === 1 ? "s" : ""}.` : `All ${num(n)} comparisons are alike.`);
+}
+// --- all tables: how many, how they are linked, what is wrong ---
+function all_tables(to, about) {
+  const keys = whole.links.filter(l => l.how === "key" && l.from !== l.to), wrong = whole.faults.filter(f => !f.normal), sum = k => whole.tables.reduce((n, t) => n + (t[k] || 0), 0);
+  const linked = new Set(keys.flatMap(l => [l.from, l.to])), free = whole.tables.filter(t => !linked.has(t.name));
+  const line = t => h("tr", {}, h("td", {}, h("button", { className: "link mono", onclick: () => go_table(t.name) }, t.name)), h("td", { className: "n" }, num(t.rows)), h("td", { className: "n" }, num(t.columns)), h("td", { className: "mono" }, t.key), h("td", { className: "n" }, num(t.rules)), h("td", { className: "n" }, t.faults ? h("span", { className: "mark" }, num(t.faults)) : "0"));
+  return h("div", {}, h("h2", {}, `${plural(whole.tables.length, "table")}, ${wrong.length ? plural(wrong.length, "fault") + " to look at" : "no fault found"}`),
+    h("dl", { className: "strip whole" }, [["Tables", whole.tables.length], ["Rows", sum("rows")], ["Columns", sum("columns")], ["Links by a key", keys.length], ["Faults", wrong.length]].map(([name, n]) => h("div", {}, h("dt", {}, name), h("dd", {}, num(n))))),
+    keys.length ? h("section", { className: "card links" }, h("h4", {}, "How they are linked"), linked.size > 30 ? h("p", {}, "Too many tables for one picture. Click a table to see what it is linked to.") : table_map(keys),
+      h("p", { className: "dim" }, "Lines run from column to column. Amber: some rows point to a row that is not there. Click a table or a column to go there."), free.length ? h("p", {}, "Not linked by a key: ", h("span", { className: "mono" }, free.map(t => t.name).join(", "))) : null) : null,
+    h("section", { className: "card" }, h("h4", {}, "What to look at"), whole.faults.length ? fault_groups(whole.faults) : h("p", {}, "Nothing stands out.")),
+    h("section", { className: "card" }, h("h4", {}, "The tables"), h("div", { className: "wide" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Table"), ["Rows", "Columns"].map(x => h("th", { className: "n" }, x)), h("th", {}, "Key"), ["Rules", "Faults"].map(x => h("th", { className: "n" }, x)))), h("tbody", {}, whole.tables.map(line))))), about);
+}
+// parents on the left, each table as far right as its longest way. A link that closes a circle is left out of the picture
+function table_map(keys) {
+  const all = keys.flatMap(l => l.pairs.map(([a, b]) => ({ ...l, a, b }))), level = new Map(), depth = (t, way) => { if (level.has(t)) return level.get(t); const n = Math.max(0, ...keys.filter(l => l.from === t && !way.includes(l.to)).map(l => depth(l.to, [...way, t]) + 1)); if (!way.length) level.set(t, n); return n; };
+  new Set(all.flatMap(e => [e.from, e.to])).forEach(t => depth(t, []));
+  for (const t of level.keys()) if (!keys.some(l => l.from === t)) level.set(t, Math.max(0, Math.min(...keys.filter(l => l.to === t).map(l => level.get(l.from))) - 1));     // beside what points to it
+  const info = new Map(whole.tables.map(t => [t.name, t]));
+  const map = paint(level, all.filter(e => level.get(e.from) > level.get(e.to)), { bands: false, wide: 180, gap: 46, go: go_table, go_in: (t, c) => go_column(JSON.stringify([t, c])), box: t => ({ title: t, under: `${num(info.get(t)?.rows)} rows`, cls: "by", ...(info.get(t)?.faults ? { pill: plural(info.get(t).faults, "fault"), warn: true } : {}) }) });
+  return [map, goes_on(map)];
+}
+const goes_on = map => { const more = h("p", { className: "dim", hidden: true }, "The picture goes on to the right: scroll it sideways."); setTimeout(() => { more.hidden = map.scrollWidth <= map.clientWidth + 2; }, 30); return more; };
+function fault_groups(faults, open) {
+  const kinds = [...new Set(faults.map(f => f.kind))].map(k => [k, faults.filter(f => f.kind === k)]).sort((a, b) => a[1][0].normal - b[1][0].normal), top = Math.max(...kinds.map(k => k[1].length));
+  const place = f => h("button", { className: "link mono", onclick: () => f.column ? go_column(JSON.stringify([f.table, f.column.split(" + ")[0]])) : go_table(f.table) }, f.table + (f.column ? "." + f.column : ""));
+  const group = ([k, some]) => h("details", { className: "rule kind", open: !!open && !some[0].normal }, h("summary", {}, h("span", {}, k), h("i", { className: some[0].normal ? "calm" : "", style: `--w:${some.length / top * 100}%` }), h("b", {}, some.length)),
+    h("ul", {}, some.map(f => h("li", {}, place(f), ` ${f.share} `, h("span", { className: "dim" }, f.text), f.also.length ? h("details", {}, h("summary", {}, `The same rows most likely break ${plural(f.also.length, "more rule")}`), h("ul", {}, f.also.map(x => h("li", {}, x)))) : null))));
+  const normal = kinds.filter(k => k[1][0].normal), real = kinds.filter(k => !k[1][0].normal);
+  return [real.length ? real.map(group) : h("p", {}, "No fault found."), normal.length ? [h("h5", {}, "Good to know, mostly normal"), normal.map(group)] : null];
+}
+
+// --- the columns of a table: as pictures or as a list ---
+// the spread as 24 bars. A few very high or low values would press all others into one bar: then the bars end at 95 % and a line says so
+function spread_bars(c) {
+  const q = ((c.numbers || c.times || {}).quantiles || []).map(([k, v]) => [k, typeof v === "number" ? v : Date.parse(v)]); if (q.length < 3 || q.some(x => !Number.isFinite(x[1])) || q[0][1] === q.at(-1)[1]) return null;
+  const v = k => (q.find(x => x[0] === k) || q.at(-1))[1], low = q[0][1], high = q.at(-1)[1], far = v(.95) > low && high - low > 3 * (v(.95) - low), end = far ? v(.95) : high, bars = Array(24).fill(0);
+  q.slice(1).forEach(([k, to], i) => { const [k0, from] = q[i]; for (let m = 0; m < 40; m++) { const x = from + (to - from) * (m + .5) / 40; if (x <= end) bars[Math.min(23, Math.floor((x - low) / (end - low) * 24))] += (k - k0) / 40; } });
+  const top = Math.max(...bars), said = x => c.numbers ? figure(x) : new Date(x).toISOString().slice(0, 10);
+  return [h("div", { className: "spread", role: "img", "aria-label": `Spread of ${c.name}, ${said(low)} to ${said(high)}` }, bars.map(b => h("i", { style: `height:${b / top * 100}%` }))), h("p", { className: "ends dim" }, h("span", {}, said(low)), h("span", {}, said(end))), far ? h("p", { className: "small" }, `5 % are higher, up to ${said(high)}`) : null];
+}
+function column_cards(d, pick) {
+  const patterns = c => c.text && c.text.patterns && c.text.patterns.length ? [bar_list(c.text.patterns.slice(0, 3)), h("p", { className: "small dim" }, "Shapes: A = a capital, a = a small letter, 9 = a digit")] : null;
+  const inside = c => (c.distinct > 12 && spread_bars(c)) || (c.values && c.values.length ? bar_list(c.values.slice(0, 4)) : null) || spread_bars(c) || patterns(c) || h("p", { className: "dim" }, c.words || "No figures.");
+  return h("div", { className: "pictures" }, d.columns.map((c, i) => h("section", { className: "card column", onclick: e => { if (e.target.tagName !== "BUTTON" && !String(getSelection())) pick(i); } }, h("h4", {}, h("button", { className: "link mono", onclick: () => pick(i) }, c.name), h("span", { className: "dim" }, c.kind)), h("div", {}, inside(c)),
+    h("p", { className: "foot" }, h("span", { className: "dim" }, [c.distinct == null ? "" : c.distinct_share === 1 ? "another value in each row" : `${num(c.distinct)} different`, c.nulls && c.nulls < .2 ? `${pct(c.nulls)} empty` : ""].filter(Boolean).join(", ")), c.marks.map(m => h("span", { className: "mark" }, m))))));
+}
+const column_list = (d, pick) => h("div", { className: "wide" }, h("table", {}, h("thead", {}, h("tr", {}, ["Column", "Kind"].map(x => h("th", {}, x)), ["Empty", "Different"].map(x => h("th", { className: "n" }, x)), ["Spread", "Lowest to highest", "Most frequent", "Stands out"].map(x => h("th", {}, x)))),
+  h("tbody", {}, d.columns.map((x, i) => { const ends = (x.numbers || x.times || {}).ends, length = x.text && x.text.length; return h("tr", {}, h("td", {}, h("button", { className: "link mono", onclick: () => pick(i) }, x.name)), h("td", {}, x.kind), h("td", { className: "n" }, pct(x.nulls)),
+    h("td", { className: "n" }, x.distinct == null ? "" : num(x.distinct), h("small", { className: "dim" }, x.distinct_share ? ` ${pct(x.distinct_share)}` : "")), h("td", {}, drawn(x.drawing)), h("td", { className: "mono" }, ends ? `${figure(ends[0])} to ${figure(ends[1])}` : length ? h("span", { className: "dim" }, `length ${figure(length.ends[0])}${length.ends[0] === length.ends[1] ? "" : " to " + figure(length.ends[1])}`) : ""),
+    h("td", {}, x.values && x.values.length ? [h("span", { className: "mono" }, figure(x.values[0][0])), h("small", { className: "dim" }, " " + pct(x.values[0][1]))] : ""), h("td", {}, x.marks.map(m => h("span", { className: "mark" }, m)))); }))));
+
+// --- check: table by table, then what differs, in plain words ---
+const WORDS = { "length of the text": "texts are longer or shorter", "spread": "values lie elsewhere", "outside of the real range": "share of rows below the lowest or above the highest real value", "shares by hour": "other hours of the day", "shares by weekday": "other days of the week", "shares of the values": "values are not as frequent as in the real table", "share of nulls": "share of empty rows",
+  "rank correlation": "how closely the two rise and fall together, 1 is always", "level of the number by category": "how much the number depends on the other column", "strength of the dependence": "how strongly one depends on the other, 1 is fully", "rows by month": "other months have many or few rows" };
+const table_of = x => x.table.split(", ")[0];
+const usual = x => x.measure === "length of the text" && whole.made_up.includes(`${x.table}.${[x.columns].flat()[0]}`);
+const alike_of = (r, t) => { const mine = r.alike.filter(x => table_of(x) === t), n = w => mine.filter(x => x.word === w).length; return { all: mine.length, very: n("very close"), close: n("close"), differs: n("differs") }; };
+const alike_bar = a => h("span", { className: "alike", role: "img", "aria-label": `${a.very} very close, ${a.close} close, ${a.differs} clearly different` }, [["very", a.very], ["close", a.close], ["differs", a.differs]].filter(x => x[1]).map(([w, n]) => h("i", { className: w, style: `flex:${n}` })));
+function likeness(t) {
+  const r = result("check"), a = r && alike_of(r, t);
+  return h("p", { className: "row" }, a && a.all ? [h("span", {}, `${num(a.all - a.differs)} of ${num(a.all)} comparisons with the real table are alike.`), h("button", { className: "link", onclick: () => { view = "check"; only = t; draw(); scrollTo(0, 0); } }, a.differs ? `See the ${num(a.differs)} that differ` : "See the comparison")] : h("button", { className: "link", onclick: () => { view = "check"; draw(); } }, "Compare with the real tables"));
+}
+function check_page(r) {
+  const names = Object.keys(r.tables), bad = r.safe.filter(x => x.passed === false), differ = r.alike.filter(x => x.word === "differs").sort((a, b) => b.must - a.must || (b.distance || 0) - (a.distance || 0)), expected = differ.filter(usual);
+  if (!names.includes(only)) only = "";
+  const look = differ.filter(x => !usual(x) && (!only || table_of(x) === only)), show = x => x == null ? "" : typeof x === "number" ? (Math.abs(x) >= 100 ? num(Math.round(x)) : +x.toPrecision(3)) : String(x);
+  const share = x => x.group === "rules" || /share|range/.test(x.measure), two = x => typeof x.real === "number" && typeof x.made === "number";
+  const pair = x => { const top = Math.max(Math.abs(x.real), Math.abs(x.made), 1e-9), as = v => share(x) ? pct(v) || "0 %" : show(v), bar = (word, v) => [h("span", {}, word), h("i", { className: word, style: `--w:${Math.abs(v) / top * 100}%` }), h("span", { className: "mono" }, as(v))];
+    return h("div", { className: "pair" }, h("div", {}, h("b", { className: "mono" }, [x.columns].flat().length ? `${table_of(x)}.${[x.columns].flat().join(" and ")}` : x.table), h("p", { className: "dim" }, x.text ? `share of rows where this holds: ${x.text}` : WORDS[x.measure] || x.measure)),
+      h("div", { className: "sides" }, two(x) ? [bar("real", x.real), bar("made", x.made)] : [h("span", {}, "apart"), h("i", { className: "made", style: `--w:${Math.min(1, x.distance || 0) * 100}%` }), h("span", { className: "mono" }, show(x.distance))])); };
+  const few = (some, draw_one, n) => [some.slice(0, n).map(draw_one), some.length > n ? h("details", { className: "more" }, h("summary", {}, `${some.length - n} more`), some.slice(n).map(draw_one)) : null];
+  const line = t => { const a = alike_of(r, t); return h("tr", { className: t === only ? "on" : "" }, h("td", {}, h("button", { className: "link mono", "aria-pressed": String(t === only), onclick: () => { only = only === t ? "" : t; draw(); } }, t)), h("td", { className: "fill" }, alike_bar(a)), h("td", { className: "n" }, num(a.all)), h("td", { className: "n" }, num(a.differs))); };
+  const some = v => v.slice(0, 5).map(show).join(", ") + (v.length > 5 ? " …" : ""), asked_both = [...(r.useful || [])].sort((a, b) => (b.word === "differs") - (a.word === "differs")).filter(u => !only || u.table === only), good = asked_both.filter(u => u.word !== "differs").length;
+  const usual_here = expected.filter(x => !only || table_of(x) === only).length, answers = asked_both.length - good;
+  const whom = `${only ? only + ": " : ""}${[look.length && `${num(look.length)} worth a look`, usual_here && `${num(usual_here)} expected, because names and texts are made up`, answers && `${plural(answers, "answer")} of a report`].filter(Boolean).join(", ") || "nothing differs clearly"}.`;
+  const question = u => h("div", { className: "asked" }, h("div", {}, h("b", { className: "mono" }, u.table), " ", u.question, u.sql ? h("details", {}, h("summary", {}, "SQL"), h("pre", {}, u.sql)) : null), h("dl", {}, h("dt", {}, "real"), h("dd", { className: "mono" }, some(u.real)), h("dt", {}, "made"), h("dd", { className: "mono" }, some(u.made))), h("span", { className: u.word === "differs" ? "mark" : "mark fine" }, u.word));
+  return h("div", {}, h("h2", {}, headline(r)), h("p", { className: "dim" }, whom),
+    bad.length ? h("section", { className: "card" }, h("h4", {}, "Found again"), h("ul", {}, bad.map(x => h("li", {}, x.text)))) : null,
+    h("div", { className: "two even" }, h("section", { className: "card" }, h("h4", {}, "Table by table"), h("div", { className: "wide" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Table"), h("th", {}, "How alike"), h("th", { className: "n" }, "Compared"), h("th", { className: "n" }, "Differ"))), h("tbody", {}, names.map(line)))),
+        h("p", { className: "legend" }, [["very", "very close"], ["close", "close"], ["differs", "clearly different"]].map(([w, t]) => h("span", {}, h("i", { className: w }), t))), h("p", { className: "dim" }, "Click a table to see only its differences.")),
+      h("section", { className: "card" }, h("h4", {}, only ? `Worth a look in ${only}` : "Worth a look", h("span", { className: "dim" }, num(look.length)), only ? h("button", { className: "link", onclick: () => { only = ""; draw(); } }, "all tables") : null), look.length ? few(look, pair, 5) : h("p", {}, "Nothing differs clearly."),
+        look.some(x => !two(x)) ? h("p", { className: "dim" }, "Apart: 0 is the same, 1 is nothing in common.") : null)),
+    asked_both.length ? h("section", { className: "card" }, h("h4", {}, `Would a report on the made rows be right? ${num(good)} of ${num(asked_both.length)} answers are close`), h("p", { className: "dim" }, "The same questions, asked to the real and to the made tables."), few(asked_both, question, 6)) : null,
+    expected.length || (r.not_kept || []).length || (r.lost || []).length ? h("section", { className: "card" }, h("h4", {}, "Expected"), expected.length ? h("p", {}, "Names, mails and free texts are made up, so their length differs: ", h("span", { className: "mono" }, expected.map(x => `${x.table}.${[x.columns].flat()[0]}`).join(", "))) : null,
+      [["What made rows never keep", r.not_kept], ["Left out, because only a few rows or persons stand behind it", r.lost]].filter(x => (x[1] || []).length).map(([title, all]) => h("details", {}, h("summary", {}, `${title} (${all.length})`), h("ul", {}, all.map(x => h("li", {}, String(x))))))) : null,
+    go("check", "Compare again"));
 }
 // --- rules: short lines in groups, figures behind a click ---
 const GROUPS = [["Sums and calculations", ["sum", "cases", "running total"]], ["Links to other tables", ["relation", "key", "values agree"]], ["One column decides another", ["same", "one thing", "rule", "limit", "always", "null when", "nulls together", "never together", "nulls by category"]],
@@ -207,8 +307,8 @@ function graph(start, edges, box, go, go_in) {
   return paint(level, edges.filter(e => level.has(e.from) && level.has(e.to) && level.get(e.from) > level.get(e.to)), { box, go, go_in });
 }
 // boxes in columns by level, lines from the right side of e.to to the left side of e.from. In a box one row for each e.a and e.b
-function paint(level, seen, { box, go, go_in, row = c => c, wide: BOX = 200, gap = 100, line: ROW = 24, heads = true }) {
-  const STEP = BOX + gap, top = heads ? 64 : 14, low = Math.min(...level.values()), high = Math.max(...level.values());
+function paint(level, seen, { box, go, go_in, row = c => c, wide: BOX = 200, gap = 100, line: ROW = 24, heads = true, bands = heads }) {
+  const STEP = BOX + gap, top = bands ? 64 : 14, low = Math.min(...level.values()), high = Math.max(...level.values());
   // a line over several steps gets a free lane in each column that it passes
   const slots = new Map(); for (let l = low; l <= high; l++) slots.set(l, []);
   const inside = new Map([...level.keys()].map(id => [id, []]));           // the columns of a box that a line ends at
@@ -230,18 +330,18 @@ function paint(level, seen, { box, go, go_in, row = c => c, wide: BOX = 200, gap
     for (const id of way.slice(1)) { l++; const to = id === e.from ? port(id, e.a) : middle.get(id), turn = x + (STEP - BOX) / 2 + track.get(source(e)), r = Math.min(8, Math.abs(to - y) / 2), s = Math.sign(to - y);
       out += r ? `H${turn - r}Q${turn},${y} ${turn},${y + s * r}V${to - s * r}Q${turn},${to} ${turn + r},${to}H${left(l)}` : `H${left(l)}`; x = left(l) + BOX; y = to; if (id !== e.from) out += `H${x}`; }
     return `<path d="${out}"${e.rule == null ? "" : ` data-r="${e.rule}"`} class="${e.how === "key" ? "" : "same"}${e.missing > 0 ? " gone" : ""}"/>`; };
-  const band = (from, to, cls, head) => from > to || !heads ? null : h("div", { className: `band ${cls}`, style: `left:${left(from) - 10}px;width:${(to - from) * STEP + BOX + 20}px;height:${tall}px` }, h("b", {}, head),
+  const band = (from, to, cls, head) => from > to || !bands ? null : h("div", { className: `band ${cls}`, style: `left:${left(from) - 10}px;width:${(to - from) * STEP + BOX + 20}px;height:${tall}px` }, h("b", {}, head),
     Array.from({ length: to - from + 1 }, (_, k) => from + k).map(l => h("span", { style: `left:${left(l) - left(from) + 10}px;width:${BOX}px` }, l ? steps_of(Math.abs(l), "AWAY") : "PICKED")));
   const count = side => [...level.values()].filter(l => l * side > 0).length;
   return h("div", { className: "wide map" }, h("div", { style: `width:${wide}px;height:${tall}px` }, band(low, -1, "to", `POINTS TO \u00b7 ${count(-1)}`), band(0, 0, "me", "THIS ONE"), band(1, high, "by", `POINTED TO BY \u00b7 ${count(1)}`),
     drawn(`<svg width="${wide}" height="${tall}" viewBox="0 0 ${wide} ${tall}" aria-hidden="true">${ways.map((w, i) => line(w, seen[i])).join("")}</svg>`),
     [...level].map(([id, l]) => { const { title, under, pill, warn, cls } = box(id, seen); return h("div", { className: `box ${cls || (l < 0 ? "to" : l ? "by" : "me")}`, style: `left:${left(l)}px;top:${middle.get(id) - height(id) / 2}px;width:${BOX}px;height:${height(id)}px` },
-      h("button", { className: "name", title: `${title}, ${under}`, onclick: () => (l || !heads) && go(id) }, h("span", { className: "mono" }, title), h("small", {}, under)),
+      h("button", { className: "name", title: `${title}, ${under}`, onclick: () => (l || !bands) && go(id) }, h("span", { className: "mono" }, title), h("small", {}, under)),
       inside.get(id).map(c => h("button", { className: `col${heads ? " mono" : " said"}`, "data-r": heads ? null : c, title: heads ? `${title}.${c}` : row(c), onclick: () => go_in(id, c) }, heads ? row(c) : h("span", {}, row(c)))), pill && h("em", { className: warn ? "warn" : "" }, pill)); })));
 }
 const lines_key = () => h("p", { className: "dim" }, "Solid line: a key. Dashed line: the same value, repeated in the other table. Amber: some rows point to a row that is not there. Click a table or a column to go there.");
-const go_table = name => { table = whole.tables.findIndex(t => t.name === name); column = chosen = null; draw(); scrollTo(0, 0); };
-const go_column = id => { const [t, c] = JSON.parse(id); table = whole.tables.findIndex(x => x.name === t); column = c; chosen = null; draw(); scrollTo(0, 0); };
+const go_table = name => { home = false; table = whole.tables.findIndex(t => t.name === name); column = chosen = null; draw(); scrollTo(0, 0); };
+const go_column = id => { home = false; const [t, c] = JSON.parse(id); table = whole.tables.findIndex(x => x.name === t); column = c; chosen = null; draw(); scrollTo(0, 0); };
 const pill_of = (id, seen) => { const mine = seen.filter(e => e.from === id && e.how === "key"), worst = Math.max(0, ...mine.map(e => e.missing)); return !mine.length ? {} : worst ? { pill: `${pct(worst)} missing`, warn: true } : { pill: "all found" }; };
 const column_edges = () => whole.links.flatMap(l => l.pairs.map(([a, b]) => ({ ...l, from: JSON.stringify([l.from, a]), to: JSON.stringify([l.to, b]) })));
 const table_edges = () => whole.links.filter(l => (repeats || l.how === "key") && l.from !== l.to).flatMap(l => l.pairs.map(([a, b]) => ({ ...l, a, b })));
@@ -306,7 +406,7 @@ function rules_card(t, rules, column) {
   let kept = null;
   const mark = (i, keep) => { if (keep) kept = i; const on = i ?? kept; map.classList.toggle("picked", on != null); map.querySelectorAll("[data-r]").forEach(e => e.classList.toggle("on", on != null && e.dataset.r === String(on))); };
   map.querySelectorAll("button[data-r]").forEach(e => { e.addEventListener("mouseenter", () => mark(e.dataset.r)); e.addEventListener("mouseleave", () => mark(null)); });
-  const more = h("p", { className: "dim", hidden: true }, "The picture goes on to the right: scroll it sideways."); setTimeout(() => { more.hidden = map.scrollWidth <= map.clientWidth + 2; }, 30);
+  const more = goes_on(map);
   return h("section", { className: "card links rulemap" }, h("h4", {}, `Rules of ${column || t} as a picture`), h("p", { className: "row way" }, "Show", kinds.map(([k, f]) => h("button", { className: "pickone", "aria-pressed": String(k === title), onclick: () => again(() => { kind = k; }) }, `${k} (${f.length})`))),
     map, more, h("p", { className: "dim" }, "From left to right: what decides, then what results. Dashed: they go together, neither decides. ", h("span", {}, `Amber box: a column of another table. Click a column to go there.`)), full,
     every.length > FIRST ? h("p", { className: "row way" }, h("button", { disabled: !at, onclick: () => again(() => { part[here] = at - FIRST; }) }, "Back"), h("button", { disabled: at + FIRST >= every.length, onclick: () => again(() => { part[here] = at + FIRST; }) }, `Next ${FIRST}`), `${at + 1} to ${Math.min(at + FIRST, every.length)} of ${every.length}, strongest first`) : null);

@@ -229,6 +229,18 @@ def test_all_steps_and_downloads(shop):
     assert said["steps"]["make"]["result"]["may_be_shared"]
     rows = call(s, "rows", table=1, page=1)[1]
     assert rows["there"] == 450 and len(rows["rows"]) == 50
+    person = call(s, "rows", table=0)[1]                       # a made customer and the orders that belong to it, and back
+    for row in person["rows"]:
+        code, said = call(s, "related", table="customers", values=dict(zip(person["columns"], row)))
+        assert code == 200 and [t["table"] for t in said["related"]] == ["orders"]
+        mine = said["related"][0]
+        at = mine["columns"].index("customer_id")
+        assert len(mine["rows"]) == min(5, mine["there"]) and all(r[at] == row[0] for r in mine["rows"])
+    assert mine["points"] is True and mine["by"] == ["customer_id"]
+    code, said = call(s, "related", table="orders", values=dict(zip(rows["columns"], rows["rows"][0])))
+    assert code == 200 and [(t["table"], t["there"], t["points"]) for t in said["related"]] == [("customers", 1, False)]
+    for wrong in ({"table": "nothing", "values": {"a": "1"}}, {"table": "orders", "values": {'x" OR 1=1 --': "1"}}, {"table": "orders", "values": [1]}, {}):
+        assert call(s, "related", **wrong)[0] == 400
     assert do(s, "check")["steps"]["check"]["result"]["verdict"]
     code, head, data = get(s, "all.zip")
     inside = zipfile.ZipFile(io.BytesIO(data)).namelist()
@@ -240,6 +252,12 @@ def test_all_steps_and_downloads(shop):
     assert {c.data_type for r in load_workbook(io.BytesIO(data)).active.iter_rows(min_row=2) for c in r[2:3]} == {"s"}          # =1+2 is a text, no formula
     said = do(s, "profile", anonymize=True)                       # a new profile: rows and check of the old one are gone
     assert set(said["steps"]) == {"load", "profile"} and get(s, "rows.zip")[0] == 400
+
+
+def test_faults_in_groups():
+    of = lambda text, last=0: screen.as_fault({"table": "t", "column": "c", "share": .1, "text": text, "also": [], "last": last})
+    assert [of(t)["kind"] for t in ("points to a row of customers that is not there", "breaks the rule: a = b", "3 rows are full copies of another row", "space at the end", "empty text, or only spaces", "infinite dates")] == [k for k, _ in screen.KINDS] + ["Odd or unreadable values"]
+    assert [(of("null", 1)["kind"], of("null", 1)["normal"]), of("far above the usual values", 2)["kind"], of("stored as VARCHAR, but it is a number", 1)["kind"]] == [("Columns with nulls", True), "A few very high or low values", "Stored as another type"]
 
 
 def test_real_values_need_a_second_yes(shop):
