@@ -2,7 +2,7 @@
 
 **See what is really in your tables, and make new rows that behave like them: in the browser, only on your computer.** AI agents, testers and report builders work with the new rows, and you point everything to the real tables afterwards.
 
-![The step Profile: tables on the left, columns with their spread, one column in detail](images/screen-profile.png)
+![The step Profile, one column: its figures, spread, weekdays, hours and months](images/screen-profile.png)
 
 > **Beta.** Tested on a few datasets in finance and life sciences, not widely tested yet. What the check can miss stands in the README of [crosshire-profile-cli](https://github.com/darshanmeel/crosshire-profile-cli#what-the-check-can-miss).
 
@@ -10,7 +10,7 @@
 Python 3.12 or newer.
 ```
 python3 -m venv ~/crosshire-profile
-~/crosshire-profile/bin/pip install "crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.4.1"
+~/crosshire-profile/bin/pip install "crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.5.0"
 ~/crosshire-profile/bin/crosshire-profile-ui
 ```
 
@@ -29,6 +29,7 @@ python3 -m venv ~/crosshire-profile
 ## What you do there
 Four steps: **Load** a file, a folder or a database, **Profile** it, **Make** rows, **Check** them. "Do all steps, anonymised" does it in one go. The page is light; "Dark look" at the top right switches it, and the browser keeps your choice.
 - **The coloured line says what you may do:** green may be passed on, amber and red stay on this computer. Such a file needs a second yes, and its name says so.
+- **Click a column to see it from every side:** its figures, spread, frequent values, patterns and lengths of texts, weekdays, hours, months, how often a value comes back, and its rules with other columns.
 - **Each step shows its command,** to copy into a terminal or a script.
 - **Results are deleted when you end it** with Ctrl+C. Download what you need: profile, page, rows as CSV, Excel or Parquet, or everything as one zip.
 

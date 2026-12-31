@@ -220,6 +220,9 @@ def test_all_steps_and_downloads(shop):
     assert said["steps"]["profile"]["command"] == f"python -m profiler profile {src} -o profile.json --anonymize"
     whole, one = call(s, "overview")[1], call(s, "table", table=1)[1]
     assert whole["tables"][1]["rows"] == 900 and [c["name"] for c in one["columns"]] == ["order_id", "customer_id", "total"] and "Vanstadrok" not in json.dumps([whole, one, call(s, "table", table=0)])
+    total = one["columns"][2]                                # what the page of one column is drawn from
+    assert total["big"].startswith("<svg") and total["numbers"]["quantiles"] and total["per_value"]["quantiles"] and isinstance(total["marks"], list)
+    assert all({"sort", "text", "columns", "details"} == set(r) for r in one["rules"] + whole["many"])
     said = do(s, "make", times="0.5", format="parquet", seed="3")
     assert said["steps"]["make"]["result"]["may_be_shared"]
     rows = call(s, "rows", table=1, page=1)[1]

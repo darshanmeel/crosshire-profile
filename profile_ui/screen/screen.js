@@ -1,7 +1,7 @@
 "use strict";
 // Real values are only drawn: they never go into the address, the console or the store of the browser. The store holds the key of this tab, nothing else.
 const STEPS = [["load", "Load"], ["profile", "Profile"], ["make", "Make"], ["check", "Check"]];
-let state = { steps: {}, job: null }, view = "load", table = 0, column = 0, page = 0, find = "", all = false, whole = null, asked = 0, key = "", loaded = "", focused = "";
+let state = { steps: {}, job: null }, view = "load", table = 0, column = null, page = 0, find = "", all = false, whole = null, asked = 0, key = "", loaded = "", focused = "";
 const form = { source: "", tables: "", limit: "", no_header: false, yes: false, anonymize: true, hide: "", keep_values: "", rows: "", times: "", format: "parquet", seed: "1" };
 const $ = id => document.getElementById(id), num = n => n == null ? "not known" : Number(n).toLocaleString("en-US"), list = t => t.split(",").map(x => x.trim()).filter(Boolean);
 const plural = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
@@ -19,7 +19,7 @@ async function call(what, x = {}) {
   try { r = await fetch("/api/" + what, { method: "POST", headers: { "X-Profile": key, "Content-Type": "application/json" }, body: JSON.stringify({ seen: Object.fromEntries(Object.entries(state.steps).map(([s, d]) => [s, d.number])), ...x }) }); }
   catch { throw Error("The program does not answer. It may have been ended: start it again with crosshire-profile-ui."); }
   const said = await r.json();
-  if (r.status === 409) { state = await call("state"); whole = null; table = column = page = 0; setTimeout(() => { draw(said.error); if (running()) follow(); }); }
+  if (r.status === 409) { state = await call("state"); whole = null; table = page = 0; column = null; setTimeout(() => { draw(said.error); if (running()) follow(); }); }
   if (!r.ok) throw Error(said.error || "That did not work.");
   return said;
 }
@@ -32,7 +32,7 @@ async function start(step, onward) {
   if (step === "load" && form.source !== loaded) Object.assign(form, { hide: "", keep_values: "", rows: "", times: "" });          // wishes for other tables
   try {
     state = await call("start", { ...form, step, onward: all, source: form.source, tables: list(form.tables), hide: list(form.hide), keep_values: list(form.keep_values) });
-    whole = null; table = column = page = 0; draw(); follow();
+    whole = null; table = page = 0; column = null; draw(); follow();
   } catch (e) { all = false; draw(e.message); }
 }
 async function follow() {
@@ -129,21 +129,24 @@ const VIEWS = {
   async profile() {
     if (!result("profile")) return h("div", { className: "form" }, h("h2", {}, "Measure the tables"), h("p", {}, "The profile holds figures, spreads, relations and rules. It is what made rows are made from."), profile_form());
     whole ||= await call("overview");
-    const d = await call("table", { table }), c = d.columns[Math.min(column, d.columns.length - 1)];
+    const d = await call("table", { table }), c = column == null ? null : d.columns[column];
     const names = h("nav", { "aria-label": "Tables" }, h("h3", { style: "margin-top:0" }, plural(whole.tables.length, "table")), whole.tables.length > 12 && h("input", { value: find, placeholder: "Find a table", "aria-label": "Find a table", oninput: e => { find = e.target.value.toLowerCase(); fill(); } }));
-    const ul = h("ul", { className: "names" }), fill = () => ul.replaceChildren(...whole.tables.map((t, i) => [t, i]).filter(([t]) => t.name.toLowerCase().includes(find)).map(([t, i]) => h("li", {}, h("button", { "aria-current": i === table ? "true" : null, onclick: () => { table = i; column = 0; draw(); } }, h("span", { className: "mono" }, t.name), h("span", {}, num(t.rows))))));
+    const ul = h("ul", { className: "names" }), fill = () => ul.replaceChildren(...whole.tables.map((t, i) => [t, i]).filter(([t]) => t.name.toLowerCase().includes(find)).map(([t, i]) => h("li", {}, h("button", { "aria-current": i === table ? "true" : null, onclick: () => { table = i; column = null; draw(); } }, h("span", { className: "mono" }, t.name), h("span", {}, num(t.rows))))));
     fill(); names.append(ul, h("h3", {}, "All tables together"));
     const part = (title, lines) => h("details", {}, h("summary", {}, `${title} (${lines.length})`), h("ul", {}, lines.map(x => h("li", {}, x))));
-    const pick = i => { column = i; draw(); };
-    const others = h("section", { style: "margin-top:36px" }, h("h2", {}, "All tables together"), drawn(whole.drawing), part("How they belong together", whole.relations), part("Rules over several tables", whole.many), part("Faults and oddities", whole.faults), part("Left out on purpose", whole.left_out), whole.shows.length ? part("Columns whose real texts stand in the profile: read through them", whole.shows) : null,
+    const many = whole.many.length ? h("details", {}, h("summary", {}, `Rules over several tables (${whole.many.length})`), rule_groups(whole.many)) : null;
+    const pick = i => { column = i; draw(); scrollTo(0, 0); };
+    const others = h("section", { style: "margin-top:36px" }, h("h2", {}, "All tables together"), drawn(whole.drawing), part("How they belong together", whole.relations), many, part("Faults and oddities", whole.faults), part("Left out on purpose", whole.left_out), whole.shows.length ? part("Columns whose real texts stand in the profile: read through them", whole.shows) : null,
       h("details", {}, h("summary", {}, "Measure again with other options"), h("div", { className: "form" }, profile_form())));
     names.append(h("button", { className: "link", onclick: () => others.scrollIntoView() }, "Relations, rules, what was left out"));
-    return h("div", { className: "lists three" }, names, h("div", {}, h("h2", { className: "mono" }, d.name), h("p", { className: "dim" }, `${num(d.rows)} rows${d.key ? ", key: " + d.key : ""}`), d.comment && h("p", {}, d.comment), h("ul", {}, d.facts.map(f => h("li", {}, f))), d.months && [drawn(d.months), h("p", { className: "dim" }, d.span)],
-      h("div", { className: "wide" }, h("table", {}, h("thead", {}, h("tr", {}, ["Column", "Kind"].map(x => h("th", {}, x)), h("th", { className: "n" }, "Empty"), h("th", { className: "n" }, "Different"), h("th", {}, "Spread"))),
-        h("tbody", {}, d.columns.map((x, i) => h("tr", { className: x === c ? "on" : "" }, h("td", {}, h("button", { className: "link mono", "aria-current": x === c ? "true" : null, onclick: () => pick(i) }, x.name)), h("td", {}, x.kind), h("td", { className: "n" }, x.nulls == null ? "" : (x.nulls * 100).toPrecision(2) * 1 + " %"), h("td", { className: "n" }, x.distinct == null ? "" : num(x.distinct)), h("td", {}, drawn(x.drawing))))))),
-      d.rules.length ? [h("h3", {}, `Rules of ${d.name}`), h("ul", {}, d.rules.slice(0, 40).map(r => h("li", {}, r.text, r.details.length ? h("div", { className: "dim" }, r.details.join("; ")) : null))), d.rules.length > 40 ? h("p", { className: "dim" }, `and ${d.rules.length - 40} more, all in the downloaded page`) : null] : null, others),
-      c && h("aside", { className: "side" }, h("h2", { className: "mono" }, c.name), h("p", { className: "dim" }, `${c.kind}, ${c.type.toLowerCase()}`), c.comment && h("p", {}, c.comment), drawn(c.drawing), h("p", { style: "margin-top:12px" }, c.words), c.hidden.length ? h("p", { className: "dim" }, "Not shown: " + c.hidden.join("; ")) : null,
-        d.rules.some(about(d, c)) ? [h("h3", {}, "Rules with this column"), h("ul", {}, d.rules.filter(about(d, c)).slice(0, 8).map(r => h("li", {}, r.text)))] : null));
+    if (c) return h("div", { className: "lists" }, names, column_page(d, c, pick));
+    return h("div", { className: "lists" }, names, h("div", {}, h("h2", { className: "mono" }, d.name), h("p", { className: "dim" }, `${num(d.rows)} rows${d.key ? ", key: " + d.key : ""}`), d.comment && h("p", {}, d.comment), h("ul", {}, d.facts.map(f => h("li", {}, f))), d.months && [drawn(d.months), h("p", { className: "dim" }, d.span)],
+      h("p", { className: "dim" }, "Click a column to see it from every side."),
+      h("div", { className: "wide" }, h("table", {}, h("thead", {}, h("tr", {}, ["Column", "Kind"].map(x => h("th", {}, x)), ["Empty", "Different"].map(x => h("th", { className: "n" }, x)), ["Spread", "Lowest to highest", "Most frequent", "Stands out"].map(x => h("th", {}, x)))),
+        h("tbody", {}, d.columns.map((x, i) => { const ends = (x.numbers || x.times || {}).ends, length = x.text && x.text.length; return h("tr", {}, h("td", {}, h("button", { className: "link mono", onclick: () => pick(i) }, x.name)), h("td", {}, x.kind), h("td", { className: "n" }, pct(x.nulls)),
+          h("td", { className: "n" }, x.distinct == null ? "" : num(x.distinct), h("small", { className: "dim" }, x.distinct_share ? ` ${pct(x.distinct_share)}` : "")), h("td", {}, drawn(x.drawing)), h("td", { className: "mono" }, ends ? `${figure(ends[0])} to ${figure(ends[1])}` : length ? h("span", { className: "dim" }, `length ${figure(length.ends[0])}${length.ends[0] === length.ends[1] ? "" : " to " + figure(length.ends[1])}`) : ""),
+          h("td", {}, x.values && x.values.length ? [h("span", { className: "mono" }, figure(x.values[0][0])), h("small", { className: "dim" }, " " + pct(x.values[0][1]))] : ""), h("td", {}, x.marks.map(m => h("span", { className: "mark" }, m)))); })))),
+      d.rules.length ? [h("h3", {}, `Rules of ${d.name}`), rule_groups(d.rules)] : null, others));
   },
 
   async make() {
@@ -172,6 +175,60 @@ function headline(r) {
   const all = Object.values(r.summary), n = all.reduce((k, s) => k + s.of, 0), differ = all.reduce((k, s) => k + s.differs, 0);
   return (r.safe_passed ? "No real value or row was found again. " : "NOT SAFE: real values or rows were found again. ")
     + (!n ? "Nothing could be compared for likeness." : differ === n ? `Nothing is alike: all ${num(n)} comparisons differ.` : differ ? `${num(n - differ)} of ${num(n)} comparisons are alike, ${num(differ)} differ${differ === 1 ? "s" : ""}.` : `All ${num(n)} comparisons are alike.`);
+}
+// --- rules: short lines in groups, figures behind a click ---
+const GROUPS = [["Sums and calculations", ["sum", "cases", "running total", "one thing"]], ["Links to other tables", ["relation", "key", "values agree"]], ["One column decides another", ["same", "rule", "limit", "always", "null when", "nulls together", "never together", "nulls by category"]],
+  ["Order and time", ["order", "sequence", "over time", "season", "weekday", "hour", "peak day", "change", "time by category"]], ["Columns that move together", ["correlation", "two categories", "number by category", "band"]], ["Values that stand out", ["spike", "ending"]]];
+const grouped = rules => { const known = GROUPS.flatMap(g => g[1]); return [...GROUPS, ["Others", null]].map(([title, sorts]) => [title, rules.filter(r => sorts ? sorts.includes(r.sort) : !known.includes(r.sort))]).filter(g => g[1].length); };
+const with_names = r => { const names = [...new Set(r.columns.flatMap(c => [c, c.slice(c.lastIndexOf(".") + 1)]))].sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return r.text.split(new RegExp(`(?<![\\w.'])(${names.join("|")})(?![\\w'])`)).map((x, i) => i % 2 ? h("code", {}, x) : x); };
+// "by city: 'Berlin' 5.75 on average (12 % have none), 'Hamburg' …" becomes a title and a list of its parts
+const pieces = text => text.split("; ").map(x => { const [, title, rest] = x.match(/^(.{0,140}?): (?=.*, )(.*)$/) || [null, "", x], all = rest.split(/, (?=(?:[^']*'[^']*')*[^']*$)/); return all.length > 1 ? h("div", { className: "piece" }, title && h("p", { className: "dim" }, title), h("ul", { className: "chips" }, all.map(a => h("li", {}, a)))) : h("p", { className: "dim" }, x); });
+const rule = r => r.details.length ? h("details", { className: "rule" }, h("summary", {}, with_names(r)), r.details.flatMap(pieces)) : h("p", { className: "rule" }, with_names(r));
+const rule_groups = (rules, most = 6) => h("div", { className: "cards" }, grouped(rules).map(([title, some]) => h("section", { className: "card" }, h("h4", {}, title, h("span", { className: "dim" }, plural(some.length, "rule"))), some.slice(0, most).map(rule),
+  some.length > most ? h("details", { className: "more" }, h("summary", {}, `${some.length - most} more: ${title.toLowerCase()}`), some.slice(most).map(rule)) : null)));
+
+// --- one column, seen from every side ---
+const pct = x => x == null ? "" : x > 0 && x < .001 ? "< 0.1 %" : +(x * 100).toPrecision(x >= .1 ? 3 : 2) + " %";
+const figure = x => x == null ? "" : typeof x === "number" ? (Math.abs(x) >= 1000 ? num(Math.round(x)) : +x.toPrecision(4)) : String(x).replace("T", " ");
+const card = (title, hint, ...inside) => h("section", { className: "card" }, h("h4", {}, title, hint && h("span", { className: "dim" }, hint)), inside);
+function bar_list(rows, most = 12) {
+  const top = Math.max(...rows.map(r => r[1] || 0), 0) || 1;
+  const line = ([name, share, note]) => h("div", { className: "bar" }, h("span", { className: "mono", title: String(name) }, name === "" ? "(empty)" : String(name)), h("i", { style: `--w:${(share || 0) / top * 100}%` }), h("span", {}, note || pct(share)));
+  return [h("div", { className: "bars" }, rows.slice(0, most).map(line)), rows.length > most ? h("details", { className: "more" }, h("summary", {}, `${rows.length - most} more`), h("div", { className: "bars" }, rows.slice(most).map(line))) : null];
+}
+const at = (spread, q) => (spread && spread.quantiles || []).find(x => x[0] === q)?.[1];
+const big = svg => { const box = drawn(svg), e = box && (box.matches?.("svg") ? box : box.querySelector?.("svg")); if (e) { e.setAttribute("preserveAspectRatio", "none"); e.classList.add("big"); } return box; };
+const POINTS = [[.01, "1 %"], [.05, "5 %"], [.1, "10 %"], [.2, "20 %"], [.3, "30 %"], [.4, "40 %"], [.5, "half"], [.6, "60 %"], [.7, "70 %"], [.8, "80 %"], [.9, "90 %"], [.95, "95 %"], [.99, "99 %"]];
+const as_table = spread => h("details", { className: "more" }, h("summary", {}, "As a table"), h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "So many rows"), h("th", { className: "n" }, "lie at or below"))), h("tbody", {}, POINTS.filter(p => at(spread, p[0]) != null).map(([q, name]) => h("tr", {}, h("td", {}, name), h("td", { className: "n mono" }, figure(at(spread, q))))))));
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function column_page(d, c, pick) {
+  const all = d.columns, i = all.indexOf(c), n = c.numbers, t = c.times, x = c.text, filled = c.nulls == null ? null : Math.round(d.rows * (1 - c.nulls)), mine = d.rules.filter(about(d, c));
+  const strip = [["Rows", num(d.rows)], ["Empty", pct(c.nulls), c.empty ? `and ${pct(c.empty)} blank texts` : ""], ["Different", c.distinct == null ? "not known" : num(c.distinct), c.distinct_share ? `${pct(c.distinct_share)} of the filled rows` : ""]];
+  if (c.values && c.values.length) strip.push(["Most frequent", figure(c.values[0][0]), pct(c.values[0][1])]);
+  if (n) strip.push(["Lowest", figure(n.ends[0])], ["Median", figure(at(n, .5))], ["Highest", figure(n.ends[1])], ["Zero", pct(n.zero)], ["Negative", pct(n.negative)], ["Decimals", n.integer ? "whole numbers" : figure(n.decimals), n.step ? `in steps of ${figure(n.step)}` : ""]);
+  if (t && t.ends) strip.push(["First", figure(t.ends[0])], ["Middle", figure(at(t, .5))], ["Last", figure(t.ends[1])], ["Exact to the", t.grain || ""]);
+  if (x && x.length) strip.push(["Length", `${figure(x.length.ends[0])} to ${figure(x.length.ends[1])}`, `usually ${figure(at(x.length, .5))}`], ["Spellings", x.other_spelling ? pct(x.other_spelling) : "one per value", x.other_spelling ? "written in another way" : ""]);
+  const left = [], right = [], quarter = t && t.month && [0, 3, 6, 9].map(q => [`${MONTHS[q]} to ${MONTHS[q + 2]}`, t.month.slice(q, q + 3).reduce((a, b) => a + (b || 0), 0)]);
+  if (n || t && t.quantiles) left.push(card("Spread", "rows from the lowest to the highest value", big(c.big), h("p", { className: "ends dim" }, [.01, .5, .99].map((q, k) => h("span", {}, ["1 % lie below ", "half below ", "99 % below "][k], h("b", {}, figure(at(n || t, q)))))), as_table(n || t)));
+  if (c.values && c.values.length) left.push(card("Values", !c.values_hidden ? `all ${num(c.distinct)}` : `${num(c.values.length)} of ${num(c.distinct)}, the frequent ones`, bar_list([...c.values, ...(c.values_hidden ? [["others", c.values_hidden]] : [])])));
+  if (t && t.weekday) left.push(card("Day of the week", "", bar_list(t.weekday.map((s, k) => [DAYS[k], s]))));
+  if (t && t.hour) left.push(card("Hour of the day", `most at ${t.hour.indexOf(Math.max(...t.hour))}:00`, h("div", { className: "hours", role: "img", "aria-label": t.hour.map((s, k) => `${k}:00 ${pct(s)}`).join(", ") }, t.hour.map((s, k) => h("div", { title: `${k}:00, ${pct(s)}` }, h("i", { style: `height:${s / Math.max(...t.hour) * 100}%` }), h("span", {}, k % 3 ? "" : k))))));
+  if (quarter) right.push(card("Month and quarter", "", bar_list(t.month.map((s, k) => [MONTHS[k], s])), h("h5", {}, "Quarter"), bar_list(quarter)));
+  if (x && x.patterns && x.patterns.length) left.push(card("Patterns", "A capital, a small letter, 9 digit", bar_list(x.patterns, 8)));
+  if (n) right.push(card("What stands out", "", bar_list([["far above the others", n.outliers?.high], ["far below the others", n.outliers?.low], ["zero", n.zero], ["negative", n.negative], ["not a number", n.not_finite]].filter(r => r[1] != null)),
+    n.spikes?.length ? [h("h5", {}, "Single values with many rows"), bar_list(n.spikes.map(s => [figure(s[0]), s[1]]), 6)] : null, n.endings?.length ? [h("h5", {}, "Frequent endings"), bar_list(n.endings.map(s => [typeof s[0] === "number" ? s[0].toFixed(2).replace(/^0/, "") : s[0], s[1]]), 6)] : null));
+  if (x && x.length) right.push(card("Form", "letters, spaces, length", x.prefix ? h("p", {}, "Begins with ", h("code", {}, x.prefix[0]), ` in ${pct(x.prefix[1])}`) : null,
+    bar_list([["small letters", x.case?.lower], ["CAPITALS", x.case?.upper], ["First Capital", x.case?.title], ["mixed", x.case?.mixed], ["space at the start", x.spaces?.start], ["space at the end", x.spaces?.end]].filter(r => r[1])), x.words && at(x.words, .5) != null ? h("p", {}, `Words: usually ${figure(at(x.words, .5))}, at most ${figure(x.words.ends[1])}`) : null, as_table(x.length)));
+  const again = q => Math.round(at(c.per_value, q)), once = c.per_value && again(.99) === 1;
+  if (c.per_value && c.distinct_share) right.push(card("How often a value comes back", "", c.distinct_share === 1 ? h("p", {}, "Never: each value stands in one row.") : once ? h("p", {}, "Hardly ever: 99 % of the values stand in one row.")
+    : bar_list([[.5, "half of the values"], [.9, "90 % of the values"], [.99, "99 % of the values"], [1, "the most frequent"]].filter(q => at(c.per_value, q[0]) != null).map(([q, name]) => [name, again(q), q < 1 ? `at most ${plural(again(q), "row")}` : `about ${plural(again(q), "row")}`]))));
+  const go_to = (k, word) => h("button", { disabled: !all[k], onclick: () => pick(k) }, word, all[k] ? h("span", { className: "mono" }, " " + all[k].name) : "");
+  return h("div", {}, h("p", { className: "row way" }, h("button", { onclick: () => pick(null) }, `All columns of ${d.name}`), h("span", { style: "flex:1" }), go_to(i - 1, "Previous"), go_to(i + 1, "Next")),
+    h("h2", { className: "mono" }, c.name), h("p", { className: "dim" }, `${c.kind}, ${c.type.toLowerCase()}, column ${i + 1} of ${all.length}`), c.comment && h("p", {}, c.comment), c.words && !c.values && h("p", {}, c.words),
+    h("dl", { className: "strip" }, strip.map(([name, value, note]) => h("div", {}, h("dt", {}, name), h("dd", {}, value, note && h("small", {}, note))))),
+    c.hidden.length ? h("p", { className: "dim" }, "Not shown: " + c.hidden.join("; ")) : null, c.marks.length ? h("p", {}, c.marks.map(m => h("span", { className: "mark" }, m))) : null,
+    h("div", { className: "two" }, h("div", {}, left), h("div", {}, right)), mine.length ? [h("h3", {}, `What ${c.name} has to do with other columns`), rule_groups(mine)] : null);
 }
 const about = (d, c) => r => r.columns.includes(`${d.name}.${c.name}`);
 const no_copy = () => h("p", { className: "dim", style: "margin-top:18px" }, "A copy with one row for each real row is made only on the command line (python -m profiler copy): each of its rows still belongs to a real person, so it stays where the real data is.");

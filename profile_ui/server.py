@@ -239,6 +239,33 @@ def in_words(f):
     return f["text"] + (f" ({percent(f['share'])})" if f["share"] is not None and f["share"] < 1 and f["sort"] not in ("relation", "key", "spike", "ending", "peak day") else "")
 
 
+def marks(c):
+    """What stands out in a column, in a few words each."""
+    numbers, text, out = c.get("numbers") or {}, c.get("text") or {}, []
+    share = lambda x: f"{x:.1%}".replace("%", " %")
+    if c.get("distinct") == 1:
+        out.append("one value only")
+    if (c.get("nulls") or 0) >= .2:
+        out.append(f"{share(c['nulls'])} empty")
+    if c.get("empty"):
+        out.append(f"{share(c['empty'])} blank texts")
+    if (many := sum(v or 0 for v in (numbers.get("outliers") or {}).values())) and not c.get("values"):
+        out.append(f"{share(many)} far from the others")
+    if numbers.get("negative"):
+        out.append(f"{share(numbers['negative'])} negative")
+    if text.get("other_spelling"):
+        out.append(f"{share(text['other_spelling'])} spelled in another way")
+    if any((text.get("spaces") or {}).values()):
+        out.append("spaces at the start or end")
+    if c.get("read_as"):
+        out.append(f"a {c['read_as']['as']} stored as text")
+    return out
+
+
+def as_rule(f):
+    return {"sort": f["sort"], "text": in_words(f), "columns": f["columns"], "details": f["details"]}
+
+
 def overview(work, x):
     from profiler.ask import key_words
     from profiler.pages import relations_drawing
@@ -246,21 +273,23 @@ def overview(work, x):
     profile, found, wrong = held(work)
     rules = [f for f in found if f["sort"] not in ("relation", "key")]
     return {"tables": [{"name": t, "rows": i["rows"], "columns": len(i["columns"]), "key": key_words(i) if i.get("keys") else "", "rules": sum(t in f["tables"] for f in rules), "faults": sum(f["table"] == t for f in wrong)} for t, i in profile["tables"].items()],
-            "drawing": relations_drawing(profile), "relations": [f["text"] for f in found if f["sort"] == "relation"], "many": [in_words(f) for f in rules if len(f["tables"]) > 1],
+            "drawing": relations_drawing(profile), "relations": [f["text"] for f in found if f["sort"] == "relation"], "many": [as_rule(f) for f in rules if len(f["tables"]) > 1],
             "faults": [f"{f['table']}{'.' + f['column'] if f['column'] else ''}: {f['text']}" for f in wrong], "left_out": [str(v) for v in profile.get("left_out") or []], "shows": profile.get("shows_values_of") or []}
 
 
 def one_table(work, x):
     from profiler.ask import key_words, summary
     from profiler.facts import few_rows, plain_facts
-    from profiler.pages import bars, drawing
+    from profiler.pages import bars, drawing, spread_drawing
     same(work, x, "profile")
     profile, found, _ = held(work)
     t, info = list(profile["tables"].items())[int(x["table"])]
     mine = [f for f in found if t in f["tables"]]
     months = [(m, k) for m, k, *_ in ((profile.get("over_time") or {}).get(t) or {}).get("rows") or []]
-    columns = [{"name": n, "type": c["type"], "kind": c["kind"], "nulls": c.get("nulls"), "distinct": c.get("distinct"), "drawing": drawing(n, c), "words": summary(n, c, info["rows"], few_rows(profile)), "hidden": [str(h) for h in c.get("hidden") or []], "comment": c.get("comment")} for n, c in info["columns"].items()]
-    return {"name": t, "rows": info["rows"], "key": key_words(info) if info.get("keys") else "", "facts": plain_facts(profile, t), "columns": columns, "rules": [{"text": in_words(f), "columns": f["columns"], "details": f["details"]} for f in mine],
+    columns = [{"name": n, "type": c["type"], "kind": c["kind"], "nulls": c.get("nulls"), "distinct": c.get("distinct"), "drawing": drawing(n, c), "words": summary(n, c, info["rows"], few_rows(profile)), "hidden": [str(h) for h in c.get("hidden") or []], "comment": c.get("comment"),
+                "big": next((spread_drawing(c[k], n) for k in ("numbers", "times") if (c.get(k) or {}).get("quantiles")), ""), "marks": marks(c),
+                **{k: c.get(k) for k in ("numbers", "times", "text", "values", "values_hidden", "per_value", "distinct_share", "empty")}} for n, c in info["columns"].items()]
+    return {"name": t, "rows": info["rows"], "key": key_words(info) if info.get("keys") else "", "facts": plain_facts(profile, t), "columns": columns, "rules": [as_rule(f) for f in mine],
             "comment": info.get("comment"), "months": bars([k or 0 for _, k in months], f"Rows of {t} by month", 480, 44) if len(months) > 2 else "", "span": f"Rows by month, {months[0][0]} to {months[-1][0]}" if len(months) > 2 else ""}
 
 

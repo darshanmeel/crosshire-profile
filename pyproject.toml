@@ -10,7 +10,7 @@ readme = "README.md"
 license = "MIT OR Apache-2.0"
 license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 requires-python = ">=3.12"
-dependencies = ["crosshire-profile-cli @ git+https://github.com/darshanmeel/crosshire-profile-cli.git@v0.4.1", "openpyxl"]
+dependencies = ["crosshire-profile-cli @ git+https://github.com/darshanmeel/crosshire-profile-cli.git@v0.5.0", "openpyxl"]
 
 [project.scripts]
 crosshire-profile-ui = "profile_ui.__main__:main"
