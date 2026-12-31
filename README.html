@@ -8,7 +8,7 @@
 <h2 id="install-and-start">Install and start</h2>
 <p>Python 3.12 or newer.</p>
 <pre><code>python3 -m venv ~/crosshire-profile
-~/crosshire-profile/bin/pip install &quot;crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.6.0&quot;
+~/crosshire-profile/bin/pip install &quot;crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.7.0&quot;
 ~/crosshire-profile/bin/crosshire-profile-ui
 </code></pre>
 <p>The first install brings the command <code>crosshire-profile</code> along. A clone alone does not: run <code>pip install -e .</code> in it once.</p>
@@ -23,11 +23,25 @@
 <h2 id="what-you-do-there">What you do there</h2>
 <p>Four steps: <strong>Load</strong> a file, a folder or a database, <strong>Profile</strong> it, <strong>Make</strong> rows, <strong>Check</strong> them. &quot;Do all steps, anonymised&quot; does it in one go. The page is light; &quot;Dark look&quot; at the top right switches it, and the browser keeps your choice.</p>
 <ul>
-<li><strong>The coloured line says what you may do:</strong> green may be passed on, amber and red stay on this computer. Such a file needs a second yes, and its name says so.</li>
-<li><strong>Click a column to see it from every side:</strong> its figures, spread, frequent values, patterns and lengths of texts, weekdays, hours, months, how often a value comes back, and its rules with other columns.</li>
-<li><strong>See how tables and columns are linked:</strong> what a table or one column points to on the left, what points to it on the right, step by step, with the share of rows that find their partner. The linking columns stand in each box. Click a table or a column to go on from there.</li>
-<li><strong>Each step shows its command,</strong> to copy into a terminal or a script.</li>
-<li><strong>Results are deleted when you end it</strong> with Ctrl+C. Download what you need: profile, page, rows as CSV, Excel or Parquet, or everything as one zip.</li>
+<li>
+<p><strong>The coloured line says what you may do:</strong> green may be passed on, amber and red stay on this computer. Such a file needs a second yes, and its name says so.</p>
+</li>
+<li>
+<p><strong>Click a column to see it from every side:</strong> its figures, spread, frequent values, patterns and lengths of texts, weekdays, hours, months, how often a value comes back, and its rules with other columns.</p>
+</li>
+<li>
+<p><strong>See how tables and columns are linked:</strong> what a table or one column points to on the left, what points to it on the right, step by step, with the share of rows that find their partner. The linking columns stand in each box. Click a table or a column to go on from there.</p>
+</li>
+<li>
+<p><strong>See the rules as a picture:</strong> what decides stands on the left, what results on the right, with the rule in the box of the result, such as <code>&gt; ordered_at</code> in the box of <code>shipped_at</code>. For a whole table or for one column. Click a rule to read all of it.</p>
+<p><img src="images/screen-rules.png" alt="The rules of the table orders as a picture: columns as boxes, lines from what decides to what results" /></p>
+</li>
+<li>
+<p><strong>Each step shows its command,</strong> to copy into a terminal or a script.</p>
+</li>
+<li>
+<p><strong>Results are deleted when you end it</strong> with Ctrl+C. Download what you need: profile, page, rows as CSV, Excel or Parquet, or everything as one zip.</p>
+</li>
 </ul>
 <h2 id="two-repos">Two repos</h2>
 <div class="t"><table>

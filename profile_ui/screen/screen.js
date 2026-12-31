@@ -1,7 +1,7 @@
 "use strict";
 // Real values are only drawn: they never go into the address, the console or the store of the browser. The store holds the key of this tab, nothing else.
 const STEPS = [["load", "Load"], ["profile", "Profile"], ["make", "Make"], ["check", "Check"]];
-let state = { steps: {}, job: null }, view = "load", table = 0, column = null, chosen = null, repeats = false, page = 0, find = "", all = false, whole = null, asked = 0, key = "", loaded = "", focused = "";
+let state = { steps: {}, job: null }, view = "load", table = 0, column = null, chosen = null, repeats = false, kind = "", part = {}, page = 0, find = "", all = false, whole = null, asked = 0, key = "", loaded = "", focused = "";
 const form = { source: "", tables: "", limit: "", no_header: false, yes: false, anonymize: true, hide: "", keep_values: "", rows: "", times: "", format: "parquet", seed: "1" };
 const $ = id => document.getElementById(id), num = n => n == null ? "not known" : Number(n).toLocaleString("en-US"), list = t => t.split(",").map(x => x.trim()).filter(Boolean);
 const plural = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
@@ -146,7 +146,7 @@ const VIEWS = {
         h("tbody", {}, d.columns.map((x, i) => { const ends = (x.numbers || x.times || {}).ends, length = x.text && x.text.length; return h("tr", {}, h("td", {}, h("button", { className: "link mono", onclick: () => pick(i) }, x.name)), h("td", {}, x.kind), h("td", { className: "n" }, pct(x.nulls)),
           h("td", { className: "n" }, x.distinct == null ? "" : num(x.distinct), h("small", { className: "dim" }, x.distinct_share ? ` ${pct(x.distinct_share)}` : "")), h("td", {}, drawn(x.drawing)), h("td", { className: "mono" }, ends ? `${figure(ends[0])} to ${figure(ends[1])}` : length ? h("span", { className: "dim" }, `length ${figure(length.ends[0])}${length.ends[0] === length.ends[1] ? "" : " to " + figure(length.ends[1])}`) : ""),
           h("td", {}, x.values && x.values.length ? [h("span", { className: "mono" }, figure(x.values[0][0])), h("small", { className: "dim" }, " " + pct(x.values[0][1]))] : ""), h("td", {}, x.marks.map(m => h("span", { className: "mark" }, m)))); })))),
-      links_card(d.name), d.rules.length ? [h("h3", {}, `Rules of ${d.name}`), rule_groups(d.rules)] : null, others));
+      links_card(d.name), d.rules.length ? [rules_card(d.name, d.rules), h("h3", {}, `Rules of ${d.name}`), rule_groups(d.rules)] : null, others));
   },
 
   async make() {
@@ -189,7 +189,7 @@ const rule_groups = (rules, most = 6) => h("div", { className: "cards" }, groupe
   some.length > most ? h("details", { className: "more" }, h("summary", {}, `${some.length - most} more: ${title.toLowerCase()}`), some.slice(most).map(rule)) : null)));
 
 // --- links: the picked table or column in the middle, what it points to on the left, what points to it on the right ---
-const BOX = 200, TALL = 58, STEP = 300, LANE = 18, ROW = 24;
+const TALL = 58, LANE = 18;
 const steps_of = (n, word) => `${n} STEP${n === 1 ? "" : "S"} ${word}`;
 // {id: level}: below 0 what the start points to, above 0 what points to it. The longest way counts, so that a line always leads outwards
 function levels(start, edges, most) {
@@ -205,11 +205,15 @@ function levels(start, edges, most) {
 function graph(start, edges, box, go, go_in) {
   let most = 6, level = levels(start, edges, most);
   while (level.size > 30 && most > 1) level = levels(start, edges, --most);
-  const seen = edges.filter(e => level.has(e.from) && level.has(e.to) && level.get(e.from) > level.get(e.to)), low = Math.min(...level.values()), high = Math.max(...level.values());
+  return paint(level, edges.filter(e => level.has(e.from) && level.has(e.to) && level.get(e.from) > level.get(e.to)), { box, go, go_in });
+}
+// boxes in columns by level, lines from the right side of e.to to the left side of e.from. In a box one row for each e.a and e.b
+function paint(level, seen, { box, go, go_in, row = c => c, wide: BOX = 200, gap = 100, line: ROW = 24, heads = true }) {
+  const STEP = BOX + gap, top = heads ? 64 : 14, low = Math.min(...level.values()), high = Math.max(...level.values());
   // a line over several steps gets a free lane in each column that it passes
   const slots = new Map(); for (let l = low; l <= high; l++) slots.set(l, []);
   const inside = new Map([...level.keys()].map(id => [id, []]));           // the columns of a box that a line ends at
-  for (const e of [...seen].sort((a, b) => (a.how === "key" ? 0 : 1) - (b.how === "key" ? 0 : 1))) for (const [id, c] of [[e.to, e.b], [e.from, e.a]]) if (c && !inside.get(id).includes(c)) inside.get(id).push(c);
+  for (const e of [...seen].sort((a, b) => (a.how === "key" ? 0 : 1) - (b.how === "key" ? 0 : 1))) for (const [id, c] of [[e.to, e.b], [e.from, e.a]]) if (c != null && !inside.get(id).includes(c)) inside.get(id).push(c);
   const height = id => TALL + (inside.get(id).length ? inside.get(id).length * ROW + 14 : 0);
   level.forEach((l, id) => slots.get(l).push({ id, tall: height(id) + 26 }));
   const ways = seen.map((e, i) => { const way = [e.to]; for (let l = level.get(e.to) + 1; l < level.get(e.from); l++) { const lane = { id: `${i}@${l}`, tall: LANE }; slots.get(l).push(lane); way.push(lane.id); } way.push(e.from); return way; });
@@ -217,24 +221,24 @@ function graph(start, edges, box, go, go_in) {
   for (const l of [...slots.keys()].sort((a, b) => Math.abs(a) - Math.abs(b))) {
     const near = x => { const ys = ways.flatMap(w => { const k = w.indexOf(x.id); return k < 0 ? [] : [w[k - 1], w[k + 1]].filter(n => middle.has(n)).map(n => middle.get(n)); }); return ys.length ? ys.reduce((a, b) => a + b) / ys.length : 0; };
     const some = slots.get(l).map(x => [near(x), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-    let y = 64 + (all - some.reduce((a, x) => a + x.tall, 0)) / 2;
+    let y = top + (all - some.reduce((a, x) => a + x.tall, 0)) / 2;
     for (const x of some) { middle.set(x.id, y + x.tall / 2); y += x.tall; }
   }
-  const wide = (high - low) * STEP + BOX + 40, tall = all + 76, left = l => 20 + (l - low) * STEP;
-  const source = e => e.to + "\n" + (e.b || ""), track = new Map([...new Set(seen.map(source))].map((s, i) => [s, (i % 7 - 3) * 9]));      // lines of different columns never share an upright
-  const port = (id, c) => middle.get(id) + (c && inside.has(id) ? TALL + (inside.get(id).indexOf(c) + .5) * ROW - height(id) / 2 : 0);
+  const wide = (high - low) * STEP + BOX + 40, tall = all + top + 12, left = l => 20 + (l - low) * STEP;
+  const source = e => e.to + "\n" + (e.b || ""), track = new Map([...new Set(seen.map(source))].map((s, i) => [s, (i % 7 - 3) * gap * .09]));      // lines of different columns never share an upright
+  const port = (id, c) => middle.get(id) + (c != null && inside.has(id) ? TALL + (inside.get(id).indexOf(c) + .5) * ROW - height(id) / 2 : 0);
   const line = (way, e) => { let l = level.get(e.to), x = left(l) + BOX, y = port(e.to, e.b), out = `M${x},${y}`;
     for (const id of way.slice(1)) { l++; const to = id === e.from ? port(id, e.a) : middle.get(id), turn = x + (STEP - BOX) / 2 + track.get(source(e)), r = Math.min(8, Math.abs(to - y) / 2), s = Math.sign(to - y);
       out += r ? `H${turn - r}Q${turn},${y} ${turn},${y + s * r}V${to - s * r}Q${turn},${to} ${turn + r},${to}H${left(l)}` : `H${left(l)}`; x = left(l) + BOX; y = to; if (id !== e.from) out += `H${x}`; }
-    return `<path d="${out}" class="${e.how === "key" ? "" : "same"}${e.missing > 0 ? " gone" : ""}"/>`; };
-  const band = (from, to, cls, head) => from > to ? null : h("div", { className: `band ${cls}`, style: `left:${left(from) - 10}px;width:${(to - from) * STEP + BOX + 20}px;height:${tall}px` }, h("b", {}, head),
+    return `<path d="${out}"${e.rule == null ? "" : ` data-r="${e.rule}"`} class="${e.how === "key" ? "" : "same"}${e.missing > 0 ? " gone" : ""}"/>`; };
+  const band = (from, to, cls, head) => from > to || !heads ? null : h("div", { className: `band ${cls}`, style: `left:${left(from) - 10}px;width:${(to - from) * STEP + BOX + 20}px;height:${tall}px` }, h("b", {}, head),
     Array.from({ length: to - from + 1 }, (_, k) => from + k).map(l => h("span", { style: `left:${left(l) - left(from) + 10}px;width:${BOX}px` }, l ? steps_of(Math.abs(l), "AWAY") : "PICKED")));
   const count = side => [...level.values()].filter(l => l * side > 0).length;
   return h("div", { className: "wide map" }, h("div", { style: `width:${wide}px;height:${tall}px` }, band(low, -1, "to", `POINTS TO \u00b7 ${count(-1)}`), band(0, 0, "me", "THIS ONE"), band(1, high, "by", `POINTED TO BY \u00b7 ${count(1)}`),
     drawn(`<svg width="${wide}" height="${tall}" viewBox="0 0 ${wide} ${tall}" aria-hidden="true">${ways.map((w, i) => line(w, seen[i])).join("")}</svg>`),
-    [...level].map(([id, l]) => { const { title, under, pill, warn } = box(id, seen); return h("div", { className: `box${l < 0 ? " to" : l ? " by" : " me"}`, style: `left:${left(l)}px;top:${middle.get(id) - height(id) / 2}px;width:${BOX}px;height:${height(id)}px` },
-      h("button", { className: "name", title: `${title}, ${under}`, onclick: () => l && go(id) }, h("span", { className: "mono" }, title), h("small", {}, under)),
-      inside.get(id).map(c => h("button", { className: "col mono", title: `${title}.${c}`, onclick: () => go_in(id, c) }, c)), pill && h("em", { className: warn ? "warn" : "" }, pill)); })));
+    [...level].map(([id, l]) => { const { title, under, pill, warn, cls } = box(id, seen); return h("div", { className: `box ${cls || (l < 0 ? "to" : l ? "by" : "me")}`, style: `left:${left(l)}px;top:${middle.get(id) - height(id) / 2}px;width:${BOX}px;height:${height(id)}px` },
+      h("button", { className: "name", title: `${title}, ${under}`, onclick: () => (l || !heads) && go(id) }, h("span", { className: "mono" }, title), h("small", {}, under)),
+      inside.get(id).map(c => h("button", { className: `col${heads ? " mono" : " said"}`, "data-r": heads ? null : c, title: heads ? `${title}.${c}` : row(c), onclick: () => go_in(id, c) }, heads ? row(c) : h("span", {}, row(c)))), pill && h("em", { className: warn ? "warn" : "" }, pill)); })));
 }
 const lines_key = () => h("p", { className: "dim" }, "Solid line: a key. Dashed line: the same value, repeated in the other table. Amber: some rows point to a row that is not there. Click a table or a column to go there.");
 const go_table = name => { table = whole.tables.findIndex(t => t.name === name); column = chosen = null; draw(); scrollTo(0, 0); };
@@ -264,6 +268,50 @@ function links_card(t) {
         h("td", {}, l.missing ? h("span", { className: "mark" }, pct(l.missing)) : "0 %"), h("td", {}, pct(l.empty)), h("td", {}, l.many[1] == null ? "" : `usually ${figure(l.many[0])}, at most ${figure(Math.round(l.many[1]))}`)))))) : null]);
 }
 const column_links = (t, c) => whole.links.some(l => l.pairs.some(([a, b]) => l.from === t && a === c || l.to === t && b === c)) ? h("section", { className: "card links" }, h("h4", {}, `Where ${c} points to, and what points to it`), column_graph(t, c), lines_key(), hops(t, c)) : null;
+
+// --- rules as a picture: from the columns that decide to the column that results, the rule stands in the box of the result ---
+const BOTH = ["two categories", "correlation", "never together", "nulls together", "one thing"];
+const FIRST = 10;
+// one entry for each set of columns: {to, from, both, rules}
+function flows(rules) {
+  const all = new Map();
+  for (const r of rules) {
+    if (new Set(r.columns).size < 2 || ["relation", "key", "values agree"].includes(r.sort)) continue;
+    const [a, b, ...more] = r.columns, [to, from] = r.sort === "order" || r.sort === "same" ? [b, [a, ...more]] : [a, [b, ...more]], both = BOTH.includes(r.sort), key = JSON.stringify([to, from, both]);
+    if (!all.has(key)) all.set(key, { to, from: [...new Set(from)].filter(c => c !== to), both, rules: [] });
+    all.get(key).rules.push(r);
+  }
+  return [...all.values()];
+}
+function rules_card(t, rules, column) {
+  const kinds = grouped(rules).map(([title, some]) => [title, flows(some)]).filter(k => k[1].length); if (!kinds.length) return null;
+  const [title, every] = kinds.find(k => k[0] === kind) || kinds[0], here = `${t}.${column || ""} ${title}`, at = part[here] || 0, some = every.slice(at, at + FIRST);
+  const again = change => { const y = scrollY; change(); draw(); setTimeout(() => scrollTo(0, y), 80); };
+  // a rule that would close a circle gets its result as a second box further right
+  const out = new Map(), edges = [], reaches = (a, b) => a === b || (out.get(a) || []).some(n => reaches(n, b));
+  some.forEach((f, i) => { let to = f.to; while (f.from.some(c => reaches(to, c))) to += " "; for (const c of f.from) { out.set(c, [...(out.get(c) || []), to]); edges.push({ to: c, from: to, a: i, how: f.both ? "same" : "key", rule: i }); } });
+  const level = new Map(), depth = id => { if (!level.has(id)) level.set(id, Math.max(0, ...edges.filter(e => e.from === id).map(e => depth(e.to) + 1))); return level.get(id); };
+  edges.forEach(e => depth(e.from));
+  edges.map(e => e.to).filter(id => !edges.some(e => e.from === id)).forEach(id => level.set(id, Math.min(...edges.filter(e => e.to === id).map(e => level.get(e.from))) - 1));    // beside what it decides
+  const parts = id => { const c = id.trim(), i = c.lastIndexOf("."); return [c.slice(0, i), c.slice(i + 1)]; };
+  // the rule as its result would say it: "tax and total rise together: rank correlation 1.00, very strong" is "rises with total (1.00)" in the box of tax
+  const said = i => { const { to, rules } = some[i], name = parts(to)[1]; let text = rules[0].text.replaceAll(`${t}.`, "");
+    const own = [to, name].find(x => text.startsWith(x + " ")); if (own) text = text.slice(own.length + 1);
+    for (const [form, short] of [[/^(\S+) (<=?) (\S+)(.*)$/, (all, a, sign, b, rest) => ![to, name].includes(b) ? all : `${sign.replace("<", ">")} ${a}${rest.replace(/ \(in the other.*/, "")}`], [/^and (.+) rise together: rank correlation (\S+),.*/, "rises with $1 ($2)"], [/^and (.+) go in opposite directions: rank correlation (\S+),.*/, "falls when $1 rises ($2)"],
+      [/^and (.+) depend on each other \(strength (\S+) of 1\)/, "goes with $1 (strength $2)"], [/^(.+) decides [^:]+: one .+?( \([\d.]+ %\))?$/, "one value for each $1$2"], [/^depends on (.+): it explains (\S+ %).*/, "depends on $1 ($2)"], [/^from (\S+) on, the share of (.+) in \S+ is (.+), before (.+)$/, "$2: $3 from $1 on, $4 before"], [/^the share of (.+) in \S+ changes with ([^:]+):.*/, "share of $1 changes with $2"], [/ \(up to [\d.]+ apart\)/, ""], [/; on the other side.*/, ""]]) text = text.replace(form, short);
+    return text.replace(/ %/g, "\u00a0%") + (rules.length > 1 ? ` (+${rules.length - 1} more)` : ""); };
+  const full = h("div", { className: "full", "aria-live": "polite" }, h("p", { className: "dim" }, "Click a rule in a box to read all of it here."));
+  const show = i => { full.replaceChildren(...some[i].rules.map(r => { const e = rule(r); if (e.open === false) e.open = true; return e; })); mark(i, true); };
+  const map = paint(level, edges, { wide: 230, gap: 72, line: 42, heads: false, row: said, go: id => go_column(JSON.stringify(parts(id))), go_in: (_, i) => show(i),
+    box: id => { const [table, name] = parts(id); return { title: name, under: table, cls: column === name && table === t ? "me" : table === t ? "by" : "to" }; } });
+  let kept = null;
+  const mark = (i, keep) => { if (keep) kept = i; const on = i ?? kept; map.classList.toggle("picked", on != null); map.querySelectorAll("[data-r]").forEach(e => e.classList.toggle("on", on != null && e.dataset.r === String(on))); };
+  map.querySelectorAll("button[data-r]").forEach(e => { e.addEventListener("mouseenter", () => mark(e.dataset.r)); e.addEventListener("mouseleave", () => mark(null)); });
+  const more = h("p", { className: "dim", hidden: true }, "The picture goes on to the right: scroll it sideways."); setTimeout(() => { more.hidden = map.scrollWidth <= map.clientWidth + 2; }, 30);
+  return h("section", { className: "card links rulemap" }, h("h4", {}, `Rules of ${column || t} as a picture`), h("p", { className: "row way" }, "Show", kinds.map(([k, f]) => h("button", { className: "pickone", "aria-pressed": String(k === title), onclick: () => again(() => { kind = k; }) }, `${k} (${f.length})`))),
+    map, more, h("p", { className: "dim" }, "From left to right: what decides, then what results. Dashed: they go together, neither decides. ", h("span", {}, `Amber box: a column of another table. Click a column to go there.`)), full,
+    every.length > FIRST ? h("p", { className: "row way" }, h("button", { disabled: !at, onclick: () => again(() => { part[here] = at - FIRST; }) }, "Back"), h("button", { disabled: at + FIRST >= every.length, onclick: () => again(() => { part[here] = at + FIRST; }) }, `Next ${FIRST}`), `${at + 1} to ${Math.min(at + FIRST, every.length)} of ${every.length}, strongest first`) : null);
+}
 
 // --- one column, seen from every side ---
 const pct = x => x == null ? "" : x > 0 && x < .001 ? "< 0.1 %" : +(x * 100).toPrecision(x >= .1 ? 3 : 2) + " %";
@@ -305,7 +353,7 @@ function column_page(d, c, pick) {
     h("h2", { className: "mono" }, c.name), h("p", { className: "dim" }, `${c.kind}, ${c.type.toLowerCase()}, column ${i + 1} of ${all.length}`), c.comment && h("p", {}, c.comment), c.words && !c.values && h("p", {}, c.words),
     h("dl", { className: "strip" }, strip.map(([name, value, note]) => h("div", {}, h("dt", {}, name), h("dd", {}, value, note && h("small", {}, note))))),
     c.hidden.length ? h("p", { className: "dim" }, "Not shown: " + c.hidden.join("; ")) : null, c.marks.length ? h("p", {}, c.marks.map(m => h("span", { className: "mark" }, m))) : null,
-    h("div", { className: "two" }, h("div", {}, left), h("div", {}, right)), column_links(d.name, c.name), mine.length ? [h("h3", {}, `What ${c.name} has to do with other columns`), rule_groups(mine)] : null);
+    h("div", { className: "two" }, h("div", {}, left), h("div", {}, right)), column_links(d.name, c.name), mine.length ? [rules_card(d.name, mine, c.name), h("h3", {}, `What ${c.name} has to do with other columns`), rule_groups(mine)] : null);
 }
 const about = (d, c) => r => r.columns.includes(`${d.name}.${c.name}`);
 const no_copy = () => h("p", { className: "dim", style: "margin-top:18px" }, "A copy with one row for each real row is made only on the command line (python -m profiler copy): each of its rows still belongs to a real person, so it stays where the real data is.");
