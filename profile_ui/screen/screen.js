@@ -132,13 +132,12 @@ const VIEWS = {
     const d = await call("table", { table }), c = column == null ? null : d.columns[typeof column === "string" ? column = Math.max(0, d.columns.findIndex(x => x.name === column)) : column];
     const names = h("nav", { "aria-label": "Tables" }, h("h3", { style: "margin-top:0" }, plural(whole.tables.length, "table")), whole.tables.length > 12 && h("input", { value: find, placeholder: "Find a table", "aria-label": "Find a table", oninput: e => { find = e.target.value.toLowerCase(); fill(); } }));
     const ul = h("ul", { className: "names" }), fill = () => ul.replaceChildren(...whole.tables.map((t, i) => [t, i]).filter(([t]) => t.name.toLowerCase().includes(find)).map(([t, i]) => h("li", {}, h("button", { "aria-current": i === table ? "true" : null, onclick: () => { table = i; column = chosen = null; draw(); } }, h("span", { className: "mono" }, t.name), h("span", {}, num(t.rows))))));
-    fill(); names.append(ul, h("h3", {}, "All tables together"));
+    fill(); names.append(ul);
     const part = (title, lines) => h("details", {}, h("summary", {}, `${title} (${lines.length})`), h("ul", {}, lines.map(x => h("li", {}, x))));
-    const many = whole.many.length ? h("details", {}, h("summary", {}, `Rules over several tables (${whole.many.length})`), rule_groups(whole.many)) : null;
     const pick = i => { column = i; draw(); scrollTo(0, 0); };
-    const others = h("section", { style: "margin-top:36px" }, h("h2", {}, "All tables together"), drawn(whole.drawing), part("How they belong together", whole.relations), many, part("Faults and oddities", whole.faults), part("Left out on purpose", whole.left_out), whole.shows.length ? part("Columns whose real texts stand in the profile: read through them", whole.shows) : null,
+    const others = h("section", { style: "margin-top:36px" }, h("h2", {}, "About this profile"), part("Faults and oddities", whole.faults), part("Left out on purpose", whole.left_out), whole.shows.length ? part("Columns whose real texts stand in the profile: read through them", whole.shows) : null,
       h("details", {}, h("summary", {}, "Measure again with other options"), h("div", { className: "form" }, profile_form())));
-    names.append(h("button", { className: "link", onclick: () => others.scrollIntoView() }, "Relations, rules, what was left out"));
+    names.append(h("button", { className: "link", onclick: () => others.scrollIntoView() }, "Faults, what was left out, measure again"));
     if (c) return h("div", { className: "lists" }, names, column_page(d, c, pick));
     return h("div", { className: "lists" }, names, h("div", {}, h("h2", { className: "mono" }, d.name), h("p", { className: "dim" }, `${num(d.rows)} rows${d.key ? ", key: " + d.key : ""}`), d.comment && h("p", {}, d.comment), h("ul", {}, d.facts.map(f => h("li", {}, f))), d.months && [drawn(d.months), h("p", { className: "dim" }, d.span)],
       h("p", { className: "dim" }, "Click a column to see it from every side."),

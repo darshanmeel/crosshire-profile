@@ -280,12 +280,11 @@ def links(profile):
 
 def overview(work, x):
     from profiler.ask import key_words
-    from profiler.pages import relations_drawing
     same(work, x, "profile")
     profile, found, wrong = held(work)
     rules = [f for f in found if f["sort"] not in ("relation", "key")]
     return {"tables": [{"name": t, "rows": i["rows"], "columns": len(i["columns"]), "key": key_words(i) if i.get("keys") else "", "rules": sum(t in f["tables"] for f in rules), "faults": sum(f["table"] == t for f in wrong)} for t, i in profile["tables"].items()],
-            "drawing": relations_drawing(profile), "links": links(profile), "relations": [f["text"] for f in found if f["sort"] == "relation"], "many": [as_rule(f) for f in rules if len(f["tables"]) > 1],
+            "links": links(profile),
             "faults": [f"{f['table']}{'.' + f['column'] if f['column'] else ''}: {f['text']}" for f in wrong], "left_out": [str(v) for v in profile.get("left_out") or []], "shows": profile.get("shows_values_of") or []}
 
 

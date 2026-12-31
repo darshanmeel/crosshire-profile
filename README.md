@@ -10,7 +10,7 @@
 Python 3.12 or newer.
 ```
 python3 -m venv ~/crosshire-profile
-~/crosshire-profile/bin/pip install "crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.7.0"
+~/crosshire-profile/bin/pip install "crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.7.1"
 ~/crosshire-profile/bin/crosshire-profile-ui
 ```
 

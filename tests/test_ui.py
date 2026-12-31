@@ -224,7 +224,7 @@ def test_all_steps_and_downloads(shop):
     assert total["big"].startswith("<svg") and total["numbers"]["quantiles"] and total["per_value"]["quantiles"] and isinstance(total["marks"], list)
     key = next(l for l in whole["links"] if l["how"] == "key")
     assert (key["from"], key["to"], key["pairs"]) == ("orders", "customers", [["customer_id", "customer_id"]]) and key["found"] == 1 and len(key["many"]) == 2
-    assert all({"sort", "text", "columns", "details"} == set(r) for r in one["rules"] + whole["many"])
+    assert all({"sort", "text", "columns", "details"} == set(r) for r in one["rules"]) and any(len({c.rsplit(".", 1)[0] for c in r["columns"]}) > 1 for r in one["rules"])      # also rules over several tables
     said = do(s, "make", times="0.5", format="parquet", seed="3")
     assert said["steps"]["make"]["result"]["may_be_shared"]
     rows = call(s, "rows", table=1, page=1)[1]
