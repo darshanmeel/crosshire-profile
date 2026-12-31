@@ -1,7 +1,7 @@
 "use strict";
 // Real values are only drawn: they never go into the address, the console or the store of the browser. The store holds the key of this tab, nothing else.
 const STEPS = [["load", "Load"], ["profile", "Profile"], ["make", "Make"], ["check", "Check"]];
-let state = { steps: {}, job: null }, view = "load", table = 0, column = null, page = 0, find = "", all = false, whole = null, asked = 0, key = "", loaded = "", focused = "";
+let state = { steps: {}, job: null }, view = "load", table = 0, column = null, chosen = null, repeats = false, page = 0, find = "", all = false, whole = null, asked = 0, key = "", loaded = "", focused = "";
 const form = { source: "", tables: "", limit: "", no_header: false, yes: false, anonymize: true, hide: "", keep_values: "", rows: "", times: "", format: "parquet", seed: "1" };
 const $ = id => document.getElementById(id), num = n => n == null ? "not known" : Number(n).toLocaleString("en-US"), list = t => t.split(",").map(x => x.trim()).filter(Boolean);
 const plural = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
@@ -129,9 +129,9 @@ const VIEWS = {
   async profile() {
     if (!result("profile")) return h("div", { className: "form" }, h("h2", {}, "Measure the tables"), h("p", {}, "The profile holds figures, spreads, relations and rules. It is what made rows are made from."), profile_form());
     whole ||= await call("overview");
-    const d = await call("table", { table }), c = column == null ? null : d.columns[column];
+    const d = await call("table", { table }), c = column == null ? null : d.columns[typeof column === "string" ? column = Math.max(0, d.columns.findIndex(x => x.name === column)) : column];
     const names = h("nav", { "aria-label": "Tables" }, h("h3", { style: "margin-top:0" }, plural(whole.tables.length, "table")), whole.tables.length > 12 && h("input", { value: find, placeholder: "Find a table", "aria-label": "Find a table", oninput: e => { find = e.target.value.toLowerCase(); fill(); } }));
-    const ul = h("ul", { className: "names" }), fill = () => ul.replaceChildren(...whole.tables.map((t, i) => [t, i]).filter(([t]) => t.name.toLowerCase().includes(find)).map(([t, i]) => h("li", {}, h("button", { "aria-current": i === table ? "true" : null, onclick: () => { table = i; column = null; draw(); } }, h("span", { className: "mono" }, t.name), h("span", {}, num(t.rows))))));
+    const ul = h("ul", { className: "names" }), fill = () => ul.replaceChildren(...whole.tables.map((t, i) => [t, i]).filter(([t]) => t.name.toLowerCase().includes(find)).map(([t, i]) => h("li", {}, h("button", { "aria-current": i === table ? "true" : null, onclick: () => { table = i; column = chosen = null; draw(); } }, h("span", { className: "mono" }, t.name), h("span", {}, num(t.rows))))));
     fill(); names.append(ul, h("h3", {}, "All tables together"));
     const part = (title, lines) => h("details", {}, h("summary", {}, `${title} (${lines.length})`), h("ul", {}, lines.map(x => h("li", {}, x))));
     const many = whole.many.length ? h("details", {}, h("summary", {}, `Rules over several tables (${whole.many.length})`), rule_groups(whole.many)) : null;
@@ -146,7 +146,7 @@ const VIEWS = {
         h("tbody", {}, d.columns.map((x, i) => { const ends = (x.numbers || x.times || {}).ends, length = x.text && x.text.length; return h("tr", {}, h("td", {}, h("button", { className: "link mono", onclick: () => pick(i) }, x.name)), h("td", {}, x.kind), h("td", { className: "n" }, pct(x.nulls)),
           h("td", { className: "n" }, x.distinct == null ? "" : num(x.distinct), h("small", { className: "dim" }, x.distinct_share ? ` ${pct(x.distinct_share)}` : "")), h("td", {}, drawn(x.drawing)), h("td", { className: "mono" }, ends ? `${figure(ends[0])} to ${figure(ends[1])}` : length ? h("span", { className: "dim" }, `length ${figure(length.ends[0])}${length.ends[0] === length.ends[1] ? "" : " to " + figure(length.ends[1])}`) : ""),
           h("td", {}, x.values && x.values.length ? [h("span", { className: "mono" }, figure(x.values[0][0])), h("small", { className: "dim" }, " " + pct(x.values[0][1]))] : ""), h("td", {}, x.marks.map(m => h("span", { className: "mark" }, m)))); })))),
-      d.rules.length ? [h("h3", {}, `Rules of ${d.name}`), rule_groups(d.rules)] : null, others));
+      links_card(d.name), d.rules.length ? [h("h3", {}, `Rules of ${d.name}`), rule_groups(d.rules)] : null, others));
   },
 
   async make() {
@@ -177,7 +177,7 @@ function headline(r) {
     + (!n ? "Nothing could be compared for likeness." : differ === n ? `Nothing is alike: all ${num(n)} comparisons differ.` : differ ? `${num(n - differ)} of ${num(n)} comparisons are alike, ${num(differ)} differ${differ === 1 ? "s" : ""}.` : `All ${num(n)} comparisons are alike.`);
 }
 // --- rules: short lines in groups, figures behind a click ---
-const GROUPS = [["Sums and calculations", ["sum", "cases", "running total", "one thing"]], ["Links to other tables", ["relation", "key", "values agree"]], ["One column decides another", ["same", "rule", "limit", "always", "null when", "nulls together", "never together", "nulls by category"]],
+const GROUPS = [["Sums and calculations", ["sum", "cases", "running total"]], ["Links to other tables", ["relation", "key", "values agree"]], ["One column decides another", ["same", "one thing", "rule", "limit", "always", "null when", "nulls together", "never together", "nulls by category"]],
   ["Order and time", ["order", "sequence", "over time", "season", "weekday", "hour", "peak day", "change", "time by category"]], ["Columns that move together", ["correlation", "two categories", "number by category", "band"]], ["Values that stand out", ["spike", "ending"]]];
 const grouped = rules => { const known = GROUPS.flatMap(g => g[1]); return [...GROUPS, ["Others", null]].map(([title, sorts]) => [title, rules.filter(r => sorts ? sorts.includes(r.sort) : !known.includes(r.sort))]).filter(g => g[1].length); };
 const with_names = r => { const names = [...new Set(r.columns.flatMap(c => [c, c.slice(c.lastIndexOf(".") + 1)]))].sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -187,6 +187,83 @@ const pieces = text => text.split("; ").map(x => { const [, title, rest] = x.mat
 const rule = r => r.details.length ? h("details", { className: "rule" }, h("summary", {}, with_names(r)), r.details.flatMap(pieces)) : h("p", { className: "rule" }, with_names(r));
 const rule_groups = (rules, most = 6) => h("div", { className: "cards" }, grouped(rules).map(([title, some]) => h("section", { className: "card" }, h("h4", {}, title, h("span", { className: "dim" }, plural(some.length, "rule"))), some.slice(0, most).map(rule),
   some.length > most ? h("details", { className: "more" }, h("summary", {}, `${some.length - most} more: ${title.toLowerCase()}`), some.slice(most).map(rule)) : null)));
+
+// --- links: the picked table or column in the middle, what it points to on the left, what points to it on the right ---
+const BOX = 200, TALL = 58, STEP = 300, LANE = 18, ROW = 24;
+const steps_of = (n, word) => `${n} STEP${n === 1 ? "" : "S"} ${word}`;
+// {id: level}: below 0 what the start points to, above 0 what points to it. The longest way counts, so that a line always leads outwards
+function levels(start, edges, most) {
+  const level = new Map([[start, 0]]);
+  for (const side of [-1, 1]) {
+    const next = id => edges.filter(e => (side < 0 ? e.from : e.to) === id).map(e => side < 0 ? e.to : e.from), mine = new Map([[start, 0]]);
+    const walk = (id, far, way) => { if (far > most || way.length > 12) return; for (const n of next(id)) if (!way.includes(n) && n !== start && (mine.get(n) ?? 0) < far) { mine.set(n, far); walk(n, far + 1, [...way, n]); } };
+    walk(start, 1, [start]);
+    mine.forEach((far, id) => { if (!level.has(id)) level.set(id, side * far); });
+  }
+  return level;
+}
+function graph(start, edges, box, go, go_in) {
+  let most = 6, level = levels(start, edges, most);
+  while (level.size > 30 && most > 1) level = levels(start, edges, --most);
+  const seen = edges.filter(e => level.has(e.from) && level.has(e.to) && level.get(e.from) > level.get(e.to)), low = Math.min(...level.values()), high = Math.max(...level.values());
+  // a line over several steps gets a free lane in each column that it passes
+  const slots = new Map(); for (let l = low; l <= high; l++) slots.set(l, []);
+  const inside = new Map([...level.keys()].map(id => [id, []]));           // the columns of a box that a line ends at
+  for (const e of [...seen].sort((a, b) => (a.how === "key" ? 0 : 1) - (b.how === "key" ? 0 : 1))) for (const [id, c] of [[e.to, e.b], [e.from, e.a]]) if (c && !inside.get(id).includes(c)) inside.get(id).push(c);
+  const height = id => TALL + (inside.get(id).length ? inside.get(id).length * ROW + 14 : 0);
+  level.forEach((l, id) => slots.get(l).push({ id, tall: height(id) + 26 }));
+  const ways = seen.map((e, i) => { const way = [e.to]; for (let l = level.get(e.to) + 1; l < level.get(e.from); l++) { const lane = { id: `${i}@${l}`, tall: LANE }; slots.get(l).push(lane); way.push(lane.id); } way.push(e.from); return way; });
+  const middle = new Map(), all = Math.max(...[...slots.values()].map(s => s.reduce((a, x) => a + x.tall, 0)));
+  for (const l of [...slots.keys()].sort((a, b) => Math.abs(a) - Math.abs(b))) {
+    const near = x => { const ys = ways.flatMap(w => { const k = w.indexOf(x.id); return k < 0 ? [] : [w[k - 1], w[k + 1]].filter(n => middle.has(n)).map(n => middle.get(n)); }); return ys.length ? ys.reduce((a, b) => a + b) / ys.length : 0; };
+    const some = slots.get(l).map(x => [near(x), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    let y = 64 + (all - some.reduce((a, x) => a + x.tall, 0)) / 2;
+    for (const x of some) { middle.set(x.id, y + x.tall / 2); y += x.tall; }
+  }
+  const wide = (high - low) * STEP + BOX + 40, tall = all + 76, left = l => 20 + (l - low) * STEP;
+  const source = e => e.to + "\n" + (e.b || ""), track = new Map([...new Set(seen.map(source))].map((s, i) => [s, (i % 7 - 3) * 9]));      // lines of different columns never share an upright
+  const port = (id, c) => middle.get(id) + (c && inside.has(id) ? TALL + (inside.get(id).indexOf(c) + .5) * ROW - height(id) / 2 : 0);
+  const line = (way, e) => { let l = level.get(e.to), x = left(l) + BOX, y = port(e.to, e.b), out = `M${x},${y}`;
+    for (const id of way.slice(1)) { l++; const to = id === e.from ? port(id, e.a) : middle.get(id), turn = x + (STEP - BOX) / 2 + track.get(source(e)), r = Math.min(8, Math.abs(to - y) / 2), s = Math.sign(to - y);
+      out += r ? `H${turn - r}Q${turn},${y} ${turn},${y + s * r}V${to - s * r}Q${turn},${to} ${turn + r},${to}H${left(l)}` : `H${left(l)}`; x = left(l) + BOX; y = to; if (id !== e.from) out += `H${x}`; }
+    return `<path d="${out}" class="${e.how === "key" ? "" : "same"}${e.missing > 0 ? " gone" : ""}"/>`; };
+  const band = (from, to, cls, head) => from > to ? null : h("div", { className: `band ${cls}`, style: `left:${left(from) - 10}px;width:${(to - from) * STEP + BOX + 20}px;height:${tall}px` }, h("b", {}, head),
+    Array.from({ length: to - from + 1 }, (_, k) => from + k).map(l => h("span", { style: `left:${left(l) - left(from) + 10}px;width:${BOX}px` }, l ? steps_of(Math.abs(l), "AWAY") : "PICKED")));
+  const count = side => [...level.values()].filter(l => l * side > 0).length;
+  return h("div", { className: "wide map" }, h("div", { style: `width:${wide}px;height:${tall}px` }, band(low, -1, "to", `POINTS TO \u00b7 ${count(-1)}`), band(0, 0, "me", "THIS ONE"), band(1, high, "by", `POINTED TO BY \u00b7 ${count(1)}`),
+    drawn(`<svg width="${wide}" height="${tall}" viewBox="0 0 ${wide} ${tall}" aria-hidden="true">${ways.map((w, i) => line(w, seen[i])).join("")}</svg>`),
+    [...level].map(([id, l]) => { const { title, under, pill, warn } = box(id, seen); return h("div", { className: `box${l < 0 ? " to" : l ? " by" : " me"}`, style: `left:${left(l)}px;top:${middle.get(id) - height(id) / 2}px;width:${BOX}px;height:${height(id)}px` },
+      h("button", { className: "name", title: `${title}, ${under}`, onclick: () => l && go(id) }, h("span", { className: "mono" }, title), h("small", {}, under)),
+      inside.get(id).map(c => h("button", { className: "col mono", title: `${title}.${c}`, onclick: () => go_in(id, c) }, c)), pill && h("em", { className: warn ? "warn" : "" }, pill)); })));
+}
+const lines_key = () => h("p", { className: "dim" }, "Solid line: a key. Dashed line: the same value, repeated in the other table. Amber: some rows point to a row that is not there. Click a table or a column to go there.");
+const go_table = name => { table = whole.tables.findIndex(t => t.name === name); column = chosen = null; draw(); scrollTo(0, 0); };
+const go_column = id => { const [t, c] = JSON.parse(id); table = whole.tables.findIndex(x => x.name === t); column = c; chosen = null; draw(); scrollTo(0, 0); };
+const pill_of = (id, seen) => { const mine = seen.filter(e => e.from === id && e.how === "key"), worst = Math.max(0, ...mine.map(e => e.missing)); return !mine.length ? {} : worst ? { pill: `${pct(worst)} missing`, warn: true } : { pill: "all found" }; };
+const column_edges = () => whole.links.flatMap(l => l.pairs.map(([a, b]) => ({ ...l, from: JSON.stringify([l.from, a]), to: JSON.stringify([l.to, b]) })));
+const table_edges = () => whole.links.filter(l => (repeats || l.how === "key") && l.from !== l.to).flatMap(l => l.pairs.map(([a, b]) => ({ ...l, a, b })));
+const column_graph = (t, c) => graph(JSON.stringify([t, c]), column_edges(), (id, seen) => { const [a, b] = JSON.parse(id); return { title: b, under: a, ...pill_of(id, seen) }; }, go_column);
+// each way from the picked column outwards, step by step
+function hops(t, c) {
+  const start = JSON.stringify([t, c]), edges = column_edges(), rows = [];
+  const walk = (id, side, way, used) => { for (const e of edges.filter(e => (side < 0 ? e.from : e.to) === id)) { const n = side < 0 ? e.to : e.from; if (way.includes(n) || rows.length > 60) continue; rows.push([side, [...way, n], [...used, e]]); walk(n, side, [...way, n], [...used, e]); } };
+  walk(start, -1, [start], []); walk(start, 1, [start], []);
+  const chip = id => h("button", { className: `step mono${id === start ? " me" : ""}`, onclick: () => id !== start && go_column(id) }, JSON.parse(id).join("."));
+  return h("div", { className: "wide" }, h("table", {}, h("thead", {}, h("tr", {}, ["Way", "Steps", "Path", "How", "Found"].map(x => h("th", {}, x)))), h("tbody", {}, rows.map(([side, way, used]) => h("tr", {}, h("td", { className: side < 0 ? "to" : "by" }, side < 0 ? "\u2190 points to" : "\u2192 pointed to by"), h("td", {}, String(used.length)),
+    h("td", {}, (side < 0 ? [...way].reverse() : way).flatMap((id, i) => i ? [" \u203a ", chip(id)] : [chip(id)])), h("td", {}, [...new Set(used.map(e => e.how === "key" ? "key" : "same value"))].join(", then ")), h("td", {}, used.map(e => pct(e.found)).join(", then ")))))));
+}
+function links_card(t) {
+  const mine = whole.links.filter(l => l.from === t || l.to === t), keys = mine.filter(l => l.how === "key"); if (!mine.length) return null;
+  const columns = [...new Set(mine.flatMap(l => l.pairs.flatMap(([a, b]) => [l.from === t && a, l.to === t && b].filter(Boolean))))];
+  if (!columns.includes(chosen)) chosen = null;
+  const chip = (c, word) => h("button", { className: "pickone mono", "aria-pressed": String(chosen === c), onclick: () => { const y = scrollY; chosen = c; draw(); requestAnimationFrame(() => setTimeout(() => scrollTo(0, y), 60)); } }, word || c);
+  const names = (table, columns) => h("span", { className: "mono" }, `${table}.${columns.join(" + ")}`);
+  return h("section", { className: "card links" }, h("h4", {}, chosen ? `Where ${t}.${chosen} points to, and what points to it` : `How ${t} is linked`), h("p", { className: "row way" }, "Follow", chip(null, "the whole table"), columns.map(c => chip(c))), !chosen && mine.length > keys.length ? h("p", {}, h("label", {}, h("input", { type: "checkbox", checked: repeats, onchange: e => { const y = scrollY; repeats = e.target.checked; draw(); setTimeout(() => scrollTo(0, y), 80); } }), " Also columns that repeat a value of the other table")) : null,
+    chosen ? [column_graph(t, chosen), lines_key(), hops(t, chosen)] : [keys.length ? graph(t, table_edges(), (id, seen) => ({ title: id, under: `${num(whole.tables.find(x => x.name === id)?.rows)} rows`, ...pill_of(id, seen) }), go_table, (t, c) => go_column(JSON.stringify([t, c]))) : null, lines_key(),
+      keys.length ? h("div", { className: "wide" }, h("table", {}, h("thead", {}, h("tr", {}, ["Column", "Points to", "Found", "Missing", "Empty", "Rows for each"].map(x => h("th", {}, x)))), h("tbody", {}, keys.map(l => h("tr", {}, h("td", {}, names(l.from, l.pairs.map(p => p[0]))), h("td", {}, names(l.to, l.pairs.map(p => p[1]))), h("td", {}, pct(l.found)),
+        h("td", {}, l.missing ? h("span", { className: "mark" }, pct(l.missing)) : "0 %"), h("td", {}, pct(l.empty)), h("td", {}, l.many[1] == null ? "" : `usually ${figure(l.many[0])}, at most ${figure(Math.round(l.many[1]))}`)))))) : null]);
+}
+const column_links = (t, c) => whole.links.some(l => l.pairs.some(([a, b]) => l.from === t && a === c || l.to === t && b === c)) ? h("section", { className: "card links" }, h("h4", {}, `Where ${c} points to, and what points to it`), column_graph(t, c), lines_key(), hops(t, c)) : null;
 
 // --- one column, seen from every side ---
 const pct = x => x == null ? "" : x > 0 && x < .001 ? "< 0.1 %" : +(x * 100).toPrecision(x >= .1 ? 3 : 2) + " %";
@@ -215,7 +292,7 @@ function column_page(d, c, pick) {
   if (t && t.weekday) left.push(card("Day of the week", "", bar_list(t.weekday.map((s, k) => [DAYS[k], s]))));
   if (t && t.hour) left.push(card("Hour of the day", `most at ${t.hour.indexOf(Math.max(...t.hour))}:00`, h("div", { className: "hours", role: "img", "aria-label": t.hour.map((s, k) => `${k}:00 ${pct(s)}`).join(", ") }, t.hour.map((s, k) => h("div", { title: `${k}:00, ${pct(s)}` }, h("i", { style: `height:${s / Math.max(...t.hour) * 100}%` }), h("span", {}, k % 3 ? "" : k))))));
   if (quarter) right.push(card("Month and quarter", "", bar_list(t.month.map((s, k) => [MONTHS[k], s])), h("h5", {}, "Quarter"), bar_list(quarter)));
-  if (x && x.patterns && x.patterns.length) left.push(card("Patterns", "A capital, a small letter, 9 digit", bar_list(x.patterns, 8)));
+  if (x && x.patterns && x.patterns.length) left.push(card("Shapes of the texts, not values", "a = any small letter, A = any capital, 9 = any digit", bar_list(x.patterns, 8)));
   if (n) right.push(card("What stands out", "", bar_list([["far above the others", n.outliers?.high], ["far below the others", n.outliers?.low], ["zero", n.zero], ["negative", n.negative], ["not a number", n.not_finite]].filter(r => r[1] != null)),
     n.spikes?.length ? [h("h5", {}, "Single values with many rows"), bar_list(n.spikes.map(s => [figure(s[0]), s[1]]), 6)] : null, n.endings?.length ? [h("h5", {}, "Frequent endings"), bar_list(n.endings.map(s => [typeof s[0] === "number" ? s[0].toFixed(2).replace(/^0/, "") : s[0], s[1]]), 6)] : null));
   if (x && x.length) right.push(card("Form", "letters, spaces, length", x.prefix ? h("p", {}, "Begins with ", h("code", {}, x.prefix[0]), ` in ${pct(x.prefix[1])}`) : null,
@@ -228,7 +305,7 @@ function column_page(d, c, pick) {
     h("h2", { className: "mono" }, c.name), h("p", { className: "dim" }, `${c.kind}, ${c.type.toLowerCase()}, column ${i + 1} of ${all.length}`), c.comment && h("p", {}, c.comment), c.words && !c.values && h("p", {}, c.words),
     h("dl", { className: "strip" }, strip.map(([name, value, note]) => h("div", {}, h("dt", {}, name), h("dd", {}, value, note && h("small", {}, note))))),
     c.hidden.length ? h("p", { className: "dim" }, "Not shown: " + c.hidden.join("; ")) : null, c.marks.length ? h("p", {}, c.marks.map(m => h("span", { className: "mark" }, m))) : null,
-    h("div", { className: "two" }, h("div", {}, left), h("div", {}, right)), mine.length ? [h("h3", {}, `What ${c.name} has to do with other columns`), rule_groups(mine)] : null);
+    h("div", { className: "two" }, h("div", {}, left), h("div", {}, right)), column_links(d.name, c.name), mine.length ? [h("h3", {}, `What ${c.name} has to do with other columns`), rule_groups(mine)] : null);
 }
 const about = (d, c) => r => r.columns.includes(`${d.name}.${c.name}`);
 const no_copy = () => h("p", { className: "dim", style: "margin-top:18px" }, "A copy with one row for each real row is made only on the command line (python -m profiler copy): each of its rows still belongs to a real person, so it stays where the real data is.");

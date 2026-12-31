@@ -10,7 +10,7 @@
 Python 3.12 or newer.
 ```
 python3 -m venv ~/crosshire-profile
-~/crosshire-profile/bin/pip install "crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.5.0"
+~/crosshire-profile/bin/pip install "crosshire-profile @ git+https://github.com/darshanmeel/crosshire-profile.git@v0.6.0"
 ~/crosshire-profile/bin/crosshire-profile-ui
 ```
 
@@ -30,6 +30,7 @@ python3 -m venv ~/crosshire-profile
 Four steps: **Load** a file, a folder or a database, **Profile** it, **Make** rows, **Check** them. "Do all steps, anonymised" does it in one go. The page is light; "Dark look" at the top right switches it, and the browser keeps your choice.
 - **The coloured line says what you may do:** green may be passed on, amber and red stay on this computer. Such a file needs a second yes, and its name says so.
 - **Click a column to see it from every side:** its figures, spread, frequent values, patterns and lengths of texts, weekdays, hours, months, how often a value comes back, and its rules with other columns.
+- **See how tables and columns are linked:** what a table or one column points to on the left, what points to it on the right, step by step, with the share of rows that find their partner. The linking columns stand in each box. Click a table or a column to go on from there.
 - **Each step shows its command,** to copy into a terminal or a script.
 - **Results are deleted when you end it** with Ctrl+C. Download what you need: profile, page, rows as CSV, Excel or Parquet, or everything as one zip.
 

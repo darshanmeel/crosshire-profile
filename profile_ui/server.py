@@ -266,6 +266,18 @@ def as_rule(f):
     return {"sort": f["sort"], "text": in_words(f), "columns": f["columns"], "details": f["details"]}
 
 
+def links(profile):
+    """Which columns point to which, and which columns repeat a value of the row they point to."""
+    out = []
+    for b in profile.get("between") or []:
+        (child, *mine), (parent, *theirs) = b["from"], b["to"]
+        many = b.get("per_parent") or {}
+        out.append({"from": child, "to": parent, "pairs": list(zip(mine, theirs)), "how": "key", "found": b["found"], "missing": b["orphans"], "empty": b["nulls"],
+                    "many": [next((v for q, v in many.get("quantiles") or [] if q == .5), None), (many.get("ends") or [None])[-1]]})
+        out += [{"from": child, "to": parent, "pairs": [(v["from"], v["to"])], "how": "same value", "found": v["share"]} for v in b.get("values_agree") or []]
+    return out
+
+
 def overview(work, x):
     from profiler.ask import key_words
     from profiler.pages import relations_drawing
@@ -273,7 +285,7 @@ def overview(work, x):
     profile, found, wrong = held(work)
     rules = [f for f in found if f["sort"] not in ("relation", "key")]
     return {"tables": [{"name": t, "rows": i["rows"], "columns": len(i["columns"]), "key": key_words(i) if i.get("keys") else "", "rules": sum(t in f["tables"] for f in rules), "faults": sum(f["table"] == t for f in wrong)} for t, i in profile["tables"].items()],
-            "drawing": relations_drawing(profile), "relations": [f["text"] for f in found if f["sort"] == "relation"], "many": [as_rule(f) for f in rules if len(f["tables"]) > 1],
+            "drawing": relations_drawing(profile), "links": links(profile), "relations": [f["text"] for f in found if f["sort"] == "relation"], "many": [as_rule(f) for f in rules if len(f["tables"]) > 1],
             "faults": [f"{f['table']}{'.' + f['column'] if f['column'] else ''}: {f['text']}" for f in wrong], "left_out": [str(v) for v in profile.get("left_out") or []], "shows": profile.get("shows_values_of") or []}
 
 
